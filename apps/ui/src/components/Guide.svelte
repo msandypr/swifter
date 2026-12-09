@@ -4,18 +4,18 @@
   const steps = [
     {
       icon: FolderInput,
-      title: 'Pick target',
-      desc: 'Drop an .exe, game folder, or run a setup wizard first.'
+      title: '1. Choose a file or folder',
+      desc: 'Pick a Windows .exe, setup installer, or game folder.'
     },
     {
       icon: SlidersHorizontal,
-      title: 'Set runtime',
-      desc: 'Auto-selects DXVK, D3DMetal, or Vanilla plus Retina DPI.'
+      title: '2. Automatic setup',
+      desc: 'Swifter picks the best graphics and screen settings.'
     },
     {
       icon: PackageCheck,
-      title: 'Pack .app',
-      desc: 'Creates a Mac app in Applications with isolated saves.'
+      title: '3. Open on your Mac',
+      desc: 'Saves a ready-to-launch app straight to Applications.'
     }
   ];
 </script>

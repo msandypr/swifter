@@ -518,7 +518,7 @@
                 <div class="flex items-center gap-2.5 min-w-0">
                   <XCircle class="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
                   <p class="text-xs text-zinc-200">
-                    Wine runtime is not installed yet. Install it in Settings before launching packaged apps.
+                    Wine support isn't installed yet. Install it in Settings before opening Windows apps.
                   </p>
                 </div>
                 <button

@@ -42,7 +42,7 @@
 
   const selectedLabel = $derived(
     selectedBundle === '__shared__'
-      ? 'Shared Runtime'
+      ? 'Default (Shared)'
       : apps.find((a) => a.bundle_path === selectedBundle)?.name || 'Selected App'
   );
 
@@ -181,13 +181,13 @@
       <div class="relative shrink-0">
         <select
           bind:value={selectedBundle}
-          aria-label="Target Wine prefix"
+          aria-label="Target app or shared space"
           class="h-7 pl-2.5 pr-7 rounded-lg bg-[#111113] border border-white/[0.1] text-[11px] font-medium text-zinc-200 appearance-none cursor-pointer focus:border-white/[0.25]"
         >
           {#each apps as app}
             <option value={app.bundle_path} class="bg-zinc-900 text-zinc-100">{app.name}</option>
           {/each}
-          <option value="__shared__" class="bg-zinc-900 text-zinc-100">Shared Runtime</option>
+          <option value="__shared__" class="bg-zinc-900 text-zinc-100">Default (Shared)</option>
         </select>
         <ChevronDown class="w-3 h-3 text-zinc-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true" />
       </div>
@@ -196,39 +196,43 @@
     <div class="px-4 py-2.5 grid grid-cols-3 sm:grid-cols-6 gap-2 text-xs">
       <button
         type="button"
+        title="Open Wine Settings (display, audio, Windows version)"
         disabled={isToolRunning || !runtimeInstalled}
         onclick={() => handleWineTool('winecfg')}
-        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors disabled:opacity-40"
+        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors disabled:opacity-40"
       >
         <Sliders class="w-3.5 h-3.5 text-zinc-300 shrink-0" aria-hidden="true" />
-        <span>Winecfg</span>
+        <span>Wine Config</span>
       </button>
 
       <button
         type="button"
+        title="Open Windows Registry Editor"
         disabled={isToolRunning || !runtimeInstalled}
         onclick={() => handleWineTool('regedit')}
-        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors disabled:opacity-40"
+        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors disabled:opacity-40"
       >
         <Database class="w-3.5 h-3.5 text-zinc-300 shrink-0" aria-hidden="true" />
-        <span>Regedit</span>
+        <span>Registry</span>
       </button>
 
       <button
         type="button"
+        title="Open Windows Task Manager"
         disabled={isToolRunning || !runtimeInstalled}
         onclick={() => handleWineTool('taskmgr')}
-        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors disabled:opacity-40"
+        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors disabled:opacity-40"
       >
         <Activity class="w-3.5 h-3.5 text-zinc-300 shrink-0" aria-hidden="true" />
-        <span>Taskmgr</span>
+        <span>Task Mgr</span>
       </button>
 
       <button
         type="button"
+        title="Open Terminal inside this app environment"
         disabled={isToolRunning || !runtimeInstalled}
         onclick={handleTerminal}
-        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors disabled:opacity-40"
+        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors disabled:opacity-40"
       >
         <Terminal class="w-3.5 h-3.5 text-zinc-300 shrink-0" aria-hidden="true" />
         <span>Terminal</span>
@@ -236,8 +240,9 @@
 
       <button
         type="button"
+        title="View recent run logs"
         onclick={handleOpenLogs}
-        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors"
+        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors"
       >
         <FileText class="w-3.5 h-3.5 text-zinc-300 shrink-0" aria-hidden="true" />
         <span>Logs</span>
@@ -245,12 +250,13 @@
 
       <button
         type="button"
+        title="Stop all running background Windows processes"
         disabled={isToolRunning}
         onclick={handleKill}
-        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-[11px] font-medium transition-colors disabled:opacity-40"
+        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-[11px] font-medium transition-colors disabled:opacity-40"
       >
         <SquarePower class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-        <span>Stop</span>
+        <span>Force Stop</span>
       </button>
     </div>
   </div>

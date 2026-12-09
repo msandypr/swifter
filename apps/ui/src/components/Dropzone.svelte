@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { pickFileOrFolder } from '$lib/tauri-bridge';
-  import { Upload, FolderOpen } from 'lucide-svelte';
+  import { FolderUp, FolderOpen } from 'lucide-svelte';
 
   let { onSelectPath, isAnalyzing = false }: {
     onSelectPath: (path: string) => void;
@@ -80,46 +80,58 @@
   }
 </script>
 
-<div class="w-full rounded-2xl border border-white/[0.09] bg-[#18181b] p-1.5 shadow-lg shadow-black/40">
-  <button
-    type="button"
-    onclick={handleClick}
-    ondragover={handleDragOver}
-    ondragleave={handleDragLeave}
-    ondrop={handleDrop}
-    disabled={isAnalyzing || isPicking}
-    class="w-full min-h-[148px] rounded-xl border border-dashed px-6 py-4 flex flex-col items-center justify-center text-center transition-colors duration-150 disabled:opacity-60
-      {isDragging
-        ? 'border-zinc-300 bg-white/[0.06]'
-        : 'border-white/[0.15] hover:border-white/[0.28] bg-[#121214] hover:bg-[#141417] active:bg-[#17171b]'}"
-  >
-    <div class="flex flex-col items-center space-y-3 max-w-lg">
-      <div class="w-10 h-10 rounded-xl bg-[#1c1c20] border border-white/[0.1] flex items-center justify-center text-zinc-100">
+<button
+  type="button"
+  onclick={handleClick}
+  ondragover={handleDragOver}
+  ondragleave={handleDragLeave}
+  ondrop={handleDrop}
+  disabled={isAnalyzing || isPicking}
+  class="group w-full min-h-[204px] rounded-2xl border border-dashed px-6 py-5 flex flex-col items-center justify-center text-center transition-colors duration-150 disabled:opacity-60
+    {isDragging
+      ? 'border-zinc-200 bg-white/[0.06]'
+      : 'border-white/[0.14] hover:border-white/[0.28] bg-[#161619] hover:bg-[#19191d] active:bg-[#1c1c21]'}"
+>
+  <div class="flex flex-col items-center gap-3.5 max-w-md">
+    <div
+      class="w-11 h-11 rounded-2xl border flex items-center justify-center transition-colors
+        {isDragging
+          ? 'bg-zinc-100 border-zinc-100 text-zinc-950'
+          : 'bg-[#202025] border-white/[0.09] text-zinc-100 group-hover:border-white/[0.16]'}"
+    >
+      {#if isAnalyzing}
+        <div class="w-4 h-4 border-2 border-zinc-200 border-t-transparent rounded-full animate-spin" aria-hidden="true"></div>
+      {:else}
+        <FolderUp class="w-5 h-5" aria-hidden="true" />
+      {/if}
+    </div>
+
+    <div class="space-y-1">
+      <h2 class="text-[15px] font-semibold text-zinc-100 tracking-tight">
         {#if isAnalyzing}
-          <div class="w-4 h-4 border-2 border-zinc-200 border-t-transparent rounded-full animate-spin" aria-hidden="true"></div>
+          Checking your file...
+        {:else if isDragging}
+          Drop to open
         {:else}
-          <Upload class="w-4 h-4 text-zinc-200" aria-hidden="true" />
+          Drop a Windows app or game here
         {/if}
-      </div>
+      </h2>
+      <p class="text-xs text-zinc-400 leading-relaxed">
+        Drag a file or folder here, or choose one from your Mac.
+      </p>
+    </div>
 
-      <div class="space-y-1">
-        <h2 class="text-sm font-semibold text-zinc-100 tracking-tight">
-          {isAnalyzing ? 'Inspecting executable...' : 'Drop a Windows app or installer'}
-        </h2>
-        <p class="text-xs text-zinc-400 leading-relaxed">
-          Package Windows .exe files, game folders, or installers into a Mac .app.
-        </p>
-      </div>
+    <div class="flex flex-col items-center gap-2.5">
+      <span class="inline-flex items-center gap-2 min-h-[38px] px-5 py-2 rounded-xl bg-zinc-100 group-hover:bg-white text-zinc-950 text-xs font-semibold shadow-sm transition-colors">
+        <FolderOpen class="w-3.5 h-3.5" aria-hidden="true" />
+        <span>{isAnalyzing ? 'Opening...' : 'Choose File or Folder'}</span>
+      </span>
 
-      <div class="pt-0.5 flex flex-col items-center gap-2">
-        <span class="inline-flex items-center gap-2 min-h-[36px] px-4 py-1.5 rounded-lg bg-zinc-100 text-zinc-950 text-xs font-semibold">
-          <FolderOpen class="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{isAnalyzing ? 'Analyzing...' : 'Choose from Finder'}</span>
-        </span>
-        <span class="font-mono text-[11px] text-zinc-400">
-          .exe · Game Folder · Setup Installer
-        </span>
+      <div class="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-zinc-300">
+        <span class="px-2.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.06]">App (.exe)</span>
+        <span class="px-2.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.06]">Setup Installer</span>
+        <span class="px-2.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.06]">Game Folder</span>
       </div>
     </div>
-  </button>
-</div>
+  </div>
+</button>
