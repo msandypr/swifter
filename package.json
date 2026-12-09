@@ -1,6 +1,6 @@
 {
   "name": "swifter",
-  "version": "1.0.0",
+  "version": "20261210",
   "private": true,
   "author": "msandypr",
   "description": "Portable Windows (.exe) to Native macOS (.app) Packaging Engine",
