@@ -224,4 +224,10 @@ mod tests {
 
         let _ = std::fs::remove_file(&temp_icns);
     }
+
+    #[test]
+    fn test_extract_best_image_from_pe_rejects_invalid_bytes() {
+        let res = extract_best_image_from_pe(b"NOT_A_PE_BINARY");
+        assert!(res.is_err());
+    }
 }

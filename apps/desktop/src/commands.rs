@@ -7,7 +7,8 @@ use swifter_core::engine::bundle_builder::{self, BuildAppOptions};
 use swifter_core::engine::launcher_shim;
 use swifter_core::engine::prefix_mgr;
 use swifter_core::engine::runtime_downloader::{
-    self, DownloadProgress, DXVK_SPEC, VCREDIST_SPEC, WINEMETALGL_SPEC, WINE_RUNTIME_SPEC,
+    self, DEFAULT_SWIFTER_USER_AGENT, DownloadProgress, DXVK_SPEC, VCREDIST_SPEC, WINEMETALGL_SPEC,
+    WINE_RUNTIME_SPEC,
 };
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct InstalledAppInfo {
@@ -36,17 +37,6 @@ pub struct RuntimeStatus {
     pub has_core_fonts: bool,
 }
 
-const SWIFTER_USER_AGENT: &str =
-    concat!("Swifter/", env!("CARGO_PKG_VERSION"), " (+https://github.com/msandypr/swifter)");
-
-
-
-/// 1. Inspects a dropped .exe file or game folder
-#[tauri::command]
-pub async fn inspect_target(dropped_path: String) -> Result<SwifterInspection, String> {
-    inspect_target_path(&dropped_path)
-}
-
 /// 2. Assembles the native macOS .app bundle
 #[tauri::command]
 pub async fn pack_to_app(
@@ -60,37 +50,42 @@ pub async fn pack_to_app(
     custom_env: Option<std::collections::HashMap<String, String>>,
     enable_retina: Option<bool>,
     dpi: Option<u32>,
+    cached_icns_path: Option<String>,
 ) -> Result<String, String> {
-    let folder = PathBuf::from(&game_folder_path);
+    tokio::task::spawn_blocking(move || {
+        let folder = PathBuf::from(&game_folder_path);
 
-    // Calculate relative path of target exe from game_folder_path
-    let target_exe = if Path::new(&target_exe_name).is_absolute() {
-        let p = PathBuf::from(&target_exe_name);
-        p.strip_prefix(&folder)
-            .map(|rel| rel.to_string_lossy().to_string())
-            .unwrap_or(target_exe_name)
-    } else {
-        target_exe_name
-    };
+        // Calculate relative path of target exe from game_folder_path
+        let target_exe = if Path::new(&target_exe_name).is_absolute() {
+            let p = PathBuf::from(&target_exe_name);
+            p.strip_prefix(&folder)
+                .map(|rel| rel.to_string_lossy().to_string())
+                .unwrap_or(target_exe_name)
+        } else {
+            target_exe_name
+        };
 
-    let options = BuildAppOptions {
-        game_folder_path: folder,
-        target_exe_relative: target_exe,
-        app_name,
-        backend_choice,
-        enable_msync,
-        enable_esync: true,
-        enable_retina: enable_retina.unwrap_or(true),
-        dpi,
-        launch_args,
-        custom_env,
-        copy_files_instead_of_symlink,
-        output_dir: None,
-        cached_icns_path: None,
-    };
+        let options = BuildAppOptions {
+            game_folder_path: folder,
+            target_exe_relative: target_exe,
+            app_name,
+            backend_choice,
+            enable_msync,
+            enable_esync: true,
+            enable_retina: enable_retina.unwrap_or(true),
+            dpi,
+            launch_args,
+            custom_env,
+            copy_files_instead_of_symlink,
+            output_dir: None,
+            cached_icns_path: cached_icns_path.filter(|p| !p.is_empty()).map(PathBuf::from),
+        };
 
-    let bundle_path = bundle_builder::build_application_bundle(options)?;
-    Ok(bundle_path.to_string_lossy().to_string())
+        let bundle_path = bundle_builder::build_application_bundle(options)?;
+        Ok(bundle_path.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| format!("Task execution error: {}", e))?
 }
 
 /// Finds the Wine binary across Swifter internal, Whisky, Homebrew, CrossOver, and PATH
@@ -218,6 +213,12 @@ pub fn is_d3dmetal_available(active_wine_bin: Option<&str>) -> bool {
     false
 }
 
+/// 1. Inspects a dropped .exe file or game folder
+#[tauri::command]
+pub async fn inspect_target(dropped_path: String) -> Result<SwifterInspection, String> {
+    inspect_target_path(&dropped_path)
+}
+
 /// 3. Performs a 3-second dry-run execution using Wine to capture early crash logs
 #[tauri::command]
 pub async fn dry_run_check(
@@ -225,10 +226,26 @@ pub async fn dry_run_check(
     backend: String,
     launch_args: Option<String>,
     custom_env: Option<std::collections::HashMap<String, String>>,
+    app_name: Option<String>,
 ) -> Result<Vec<String>, String> {
-    let path = PathBuf::from(&exe_path);
+    let (path, active_prefix) = if exe_path.starts_with("drive_c/") {
+        let slug = bundle_builder::slugify_app_name(app_name.as_deref().unwrap_or("app"));
+        let app_prefix = prefix_mgr::get_prefix_dir(&slug);
+        let candidate = app_prefix.join(&exe_path);
+        if candidate.exists() {
+            (candidate, app_prefix)
+        } else {
+            let shared_prefix = prefix_mgr::get_shared_runtime_dir();
+            (shared_prefix.join(&exe_path), shared_prefix)
+        }
+    } else {
+        let dry_run_prefix = std::env::temp_dir().join("swifter_dry_run_prefix");
+        let _ = std::fs::create_dir_all(&dry_run_prefix);
+        (PathBuf::from(&exe_path), dry_run_prefix)
+    };
+
     if !path.exists() {
-        return Err(format!("File does not exist: {}", exe_path));
+        return Err(format!("File does not exist: {}", path.display()));
     }
 
     let parent_dir = path.parent().unwrap_or_else(|| Path::new("."));
@@ -238,20 +255,17 @@ pub async fn dry_run_check(
         Err(e) => return Ok(vec![format!("Wine Error: {}", e)]),
     };
 
-    let dry_run_prefix = std::env::temp_dir().join("swifter_dry_run_prefix");
-    let _ = std::fs::create_dir_all(&dry_run_prefix);
-
     let mut cmd = Command::new(&wine_bin);
     cmd.arg(&path);
 
     if let Some(args_str) = &launch_args {
-        for arg in args_str.split_whitespace() {
+        for arg in launcher_shim::split_shell_args(args_str) {
             cmd.arg(arg);
         }
     }
 
     cmd.current_dir(parent_dir)
-        .env("WINEPREFIX", &dry_run_prefix)
+        .env("WINEPREFIX", &active_prefix)
         .env("WINEARCH", "win64")
         .env("WINEDEBUG", "+err")
         .env("MESA_LOADER_DRIVER_OVERRIDE", "zink")
@@ -271,10 +285,11 @@ pub async fn dry_run_check(
         cmd.env("WINEESYNC", "1");
         dll_overrides.push_str("d3d12=n,b;d3d11=n,b;dxgi=b,n;");
     } else if backend == "DXVK" {
-        dll_overrides.push_str("d3d11=n,b;dxgi=n,b;");
+        dll_overrides.push_str("d3d11=n,b;d3d10core=n,b;d3d9=n,b;dxgi=b,n;");
     }
     cmd.env("WINEDLLOVERRIDES", dll_overrides);
     let is_d3dmetal_missing = backend == "D3DMetal" && !is_d3dmetal_available(Some(&wine_bin));
+    let wineserver_bin = resolve_wineserver_binary(&wine_bin);
     // Execute with a 3-second timeout via tokio
     let run_task = tokio::task::spawn_blocking(move || {
         let mut child = match cmd.spawn() {
@@ -285,9 +300,15 @@ pub async fn dry_run_check(
         // Sleep 3 seconds while letting Wine initialize
         std::thread::sleep(std::time::Duration::from_secs(3));
 
-        // Kill process after 3-second dry-run
+        // Kill process and any spawned children in the prefix after 3-second dry-run
         let _ = child.kill();
         let output = child.wait_with_output();
+        if let Some(ws) = wineserver_bin {
+            let _ = Command::new(ws)
+                .arg("-k")
+                .env("WINEPREFIX", &active_prefix)
+                .output();
+        }
 
         let mut lines = Vec::new();
         lines.push("=== Dry-run completed (3 seconds test) ===".to_string());
@@ -380,66 +401,70 @@ fn extract_icon_data_url(bundle_path: &Path) -> Option<String> {
 /// 5. Lists all Swifter-packaged apps in /Applications and ~/Applications
 #[tauri::command]
 pub async fn list_installed_apps() -> Result<Vec<InstalledAppInfo>, String> {
-    let mut apps = Vec::new();
+    tokio::task::spawn_blocking(|| {
+        let mut apps = Vec::new();
 
-    let search_roots = [
-        PathBuf::from("/Applications"),
-        dirs::home_dir().map(|h| h.join("Applications")).unwrap_or_default(),
-    ];
+        let search_roots = [
+            PathBuf::from("/Applications"),
+            dirs::home_dir().map(|h| h.join("Applications")).unwrap_or_default(),
+        ];
 
-    for root in search_roots {
-        if !root.exists() {
-            continue;
-        }
+        for root in search_roots {
+            if !root.exists() {
+                continue;
+            }
 
-        if let Ok(entries) = std::fs::read_dir(root) {
-            for entry in entries.filter_map(|e| e.ok()) {
-                let path = entry.path();
-                if path.extension().and_then(|s| s.to_str()) == Some("app") {
-                    let config_path = path.join("Contents/Resources/swifter.config.json");
-                    if config_path.exists() {
-                        if let Ok(content) = std::fs::read_to_string(&config_path) {
-                            if let Ok(cfg) = serde_json::from_str::<serde_json::Value>(&content) {
-                                let name = cfg["app_name"].as_str().unwrap_or("App").to_string();
-                                let slug = cfg["app_slug"].as_str().unwrap_or("app").to_string();
-                                let backend = cfg["backend"].as_str().unwrap_or("DXVK").to_string();
-                                let target_exe = cfg["target_exe_relative"].as_str().unwrap_or("").to_string();
-                                let launch_args = cfg["launch_args"].as_str().unwrap_or("").to_string();
-                                let custom_env = cfg.get("custom_env")
-                                    .and_then(|v| serde_json::from_value::<std::collections::HashMap<String, String>>(v.clone()).ok())
-                                    .unwrap_or_default();
-                                let enable_retina = cfg.get("enable_retina").and_then(|v| v.as_bool()).unwrap_or(true);
-                                let dpi = cfg.get("dpi").and_then(|v| v.as_u64()).map(|v| v as u32).unwrap_or(144);
-                                let icon = path.join("Contents/Resources/AppIcon.icns");
-                                let icon_path = if icon.exists() {
-                                    Some(icon.to_string_lossy().to_string())
-                                } else {
-                                    None
-                                };
-                                let icon_data_url = extract_icon_data_url(&path);
+            if let Ok(entries) = std::fs::read_dir(root) {
+                for entry in entries.filter_map(|e| e.ok()) {
+                    let path = entry.path();
+                    if path.extension().and_then(|s| s.to_str()) == Some("app") {
+                        let config_path = path.join("Contents/Resources/swifter.config.json");
+                        if config_path.exists() {
+                            if let Ok(content) = std::fs::read_to_string(&config_path) {
+                                if let Ok(cfg) = serde_json::from_str::<serde_json::Value>(&content) {
+                                    let name = cfg["app_name"].as_str().unwrap_or("App").to_string();
+                                    let slug = cfg["app_slug"].as_str().unwrap_or("app").to_string();
+                                    let backend = cfg["backend"].as_str().unwrap_or("DXVK").to_string();
+                                    let target_exe = cfg["target_exe_relative"].as_str().unwrap_or("").to_string();
+                                    let launch_args = cfg["launch_args"].as_str().unwrap_or("").to_string();
+                                    let custom_env = cfg.get("custom_env")
+                                        .and_then(|v| serde_json::from_value::<std::collections::HashMap<String, String>>(v.clone()).ok())
+                                        .unwrap_or_default();
+                                    let enable_retina = cfg.get("enable_retina").and_then(|v| v.as_bool()).unwrap_or(true);
+                                    let dpi = cfg.get("dpi").and_then(|v| v.as_u64()).map(|v| v as u32).unwrap_or(144);
+                                    let icon = path.join("Contents/Resources/AppIcon.icns");
+                                    let icon_path = if icon.exists() {
+                                        Some(icon.to_string_lossy().to_string())
+                                    } else {
+                                        None
+                                    };
+                                    let icon_data_url = extract_icon_data_url(&path);
 
-                                apps.push(InstalledAppInfo {
-                                    name,
-                                    slug,
-                                    bundle_path: path.to_string_lossy().to_string(),
-                                    backend,
-                                    target_exe,
-                                    launch_args,
-                                    custom_env,
-                                    enable_retina,
-                                    dpi,
-                                    icon_path,
-                                    icon_data_url,
-                                });
+                                    apps.push(InstalledAppInfo {
+                                        name,
+                                        slug,
+                                        bundle_path: path.to_string_lossy().to_string(),
+                                        backend,
+                                        target_exe,
+                                        launch_args,
+                                        custom_env,
+                                        enable_retina,
+                                        dpi,
+                                        icon_path,
+                                        icon_data_url,
+                                    });
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    }
 
-    Ok(apps)
+        Ok(apps)
+    })
+    .await
+    .map_err(|e| format!("Task execution error: {}", e))?
 }
 
 /// 6. Launches an installed macOS application bundle
@@ -549,7 +574,7 @@ pub async fn install_swifter_runtime(app: tauri::AppHandle) -> Result<String, St
         let _ = std::fs::remove_file(&tar_dest);
 
         let (endpoints, dynamic_size) =
-            runtime_downloader::resolve_asset_endpoints(&WINE_RUNTIME_SPEC, SWIFTER_USER_AGENT);
+            runtime_downloader::resolve_asset_endpoints(&WINE_RUNTIME_SPEC, DEFAULT_SWIFTER_USER_AGENT);
         let total_mb: f64 = dynamic_size as f64 / (1024.0 * 1024.0);
 
         let app_clone = app.clone();
@@ -557,7 +582,7 @@ pub async fn install_swifter_runtime(app: tauri::AppHandle) -> Result<String, St
             &endpoints,
             &tar_dest,
             dynamic_size,
-            SWIFTER_USER_AGENT,
+            DEFAULT_SWIFTER_USER_AGENT,
             move |prog| {
                 let _ = app_clone.emit("runtime-download-progress", prog);
             },
@@ -717,7 +742,7 @@ fn provision_dxvk_and_winemetalgl(
 
     // 1. Download and install DXVK
     let (dxvk_endpoints, dxvk_size) =
-        runtime_downloader::resolve_asset_endpoints(&DXVK_SPEC, SWIFTER_USER_AGENT);
+        runtime_downloader::resolve_asset_endpoints(&DXVK_SPEC, DEFAULT_SWIFTER_USER_AGENT);
     let dxvk_tar = cache_dir.join("dxvk-macOS.tar.gz");
     let _ = std::fs::remove_file(&dxvk_tar);
 
@@ -726,7 +751,7 @@ fn provision_dxvk_and_winemetalgl(
         &dxvk_endpoints,
         &dxvk_tar,
         dxvk_size,
-        SWIFTER_USER_AGENT,
+        DEFAULT_SWIFTER_USER_AGENT,
         move |prog| {
             let _ = app_clone.emit(
                 "runtime-download-progress",
@@ -775,13 +800,17 @@ fn provision_dxvk_and_winemetalgl(
         if entry.file_type().is_file()
             && entry.path().extension().and_then(|s| s.to_str()).map(|e| e == "dll").unwrap_or(false)
         {
-            let path_str = entry.path().to_string_lossy();
+            let rel_str = entry
+                .path()
+                .strip_prefix(&dxvk_stage)
+                .unwrap_or(entry.path())
+                .to_string_lossy();
             let filename = entry.file_name();
-            if path_str.contains("x64") {
+            if rel_str.contains("x64") {
                 std::fs::copy(entry.path(), sys32.join(filename))
                     .map_err(|e| format!("Failed to install DXVK x64 DLL: {}", e))?;
                 copied_dxvk += 1;
-            } else if path_str.contains("x32") {
+            } else if rel_str.contains("x32") {
                 std::fs::copy(entry.path(), syswow.join(filename))
                     .map_err(|e| format!("Failed to install DXVK x32 DLL: {}", e))?;
                 copied_dxvk += 1;
@@ -803,7 +832,7 @@ fn provision_dxvk_and_winemetalgl(
 
     // 2. Download and install WineMetalGL
     let (wmgl_endpoints, wmgl_size) =
-        runtime_downloader::resolve_asset_endpoints(&WINEMETALGL_SPEC, SWIFTER_USER_AGENT);
+        runtime_downloader::resolve_asset_endpoints(&WINEMETALGL_SPEC, DEFAULT_SWIFTER_USER_AGENT);
     let winemetalgl_tar = cache_dir.join("winemetalgl.tar.gz");
     let _ = std::fs::remove_file(&winemetalgl_tar);
 
@@ -812,7 +841,7 @@ fn provision_dxvk_and_winemetalgl(
         &wmgl_endpoints,
         &winemetalgl_tar,
         wmgl_size,
-        SWIFTER_USER_AGENT,
+        DEFAULT_SWIFTER_USER_AGENT,
         move |prog| {
             let _ = app_clone2.emit(
                 "runtime-download-progress",
@@ -952,14 +981,14 @@ pub async fn install_vcredist(app: tauri::AppHandle) -> Result<String, String> {
         let _ = std::fs::remove_file(&vcredist_dest);
 
         let (vc_endpoints, vc_size) =
-            runtime_downloader::resolve_asset_endpoints(&VCREDIST_SPEC, SWIFTER_USER_AGENT);
+            runtime_downloader::resolve_asset_endpoints(&VCREDIST_SPEC, DEFAULT_SWIFTER_USER_AGENT);
         let total_mb = vc_size as f64 / (1024.0 * 1024.0);
         let app_clone = app.clone();
         if let Err(e) = runtime_downloader::download_file_with_fallback(
             &vc_endpoints,
             &vcredist_dest,
             vc_size,
-            SWIFTER_USER_AGENT,
+            DEFAULT_SWIFTER_USER_AGENT,
             move |prog| {
                 let _ = app_clone.emit(
                     "runtime-download-progress",
@@ -1185,13 +1214,29 @@ fn read_installer_log_tail(log_path: &Path) -> String {
     tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
 }
 
+fn extract_exes_from_lnk_bytes(content: &[u8]) -> Vec<String> {
+    let s = String::from_utf8_lossy(content);
+    let mut candidates = Vec::new();
+    for chunk in s.split('\0') {
+        if (chunk.starts_with("C:\\") || chunk.starts_with("c:\\"))
+            && chunk.to_lowercase().ends_with(".exe")
+        {
+            let rel = chunk[3..].replace('\\', "/");
+            let candidate = format!("drive_c/{}", rel);
+            if !candidates.contains(&candidate) && !is_system_or_installer_binary(&candidate) {
+                candidates.push(candidate);
+            }
+        }
+    }
+    candidates
+}
+
 /// 11. Executes a setup/installer wizard inside the isolated micro-prefix and scans for newly installed game binaries
 #[tauri::command]
 pub async fn run_installer_in_prefix(exe_path: String, app_slug: String) -> Result<Vec<String>, String> {
     tokio::task::spawn_blocking(move || {
-        let clean_slug = app_slug.trim_matches('-');
-        let effective_slug = if clean_slug.is_empty() { "app" } else { clean_slug };
-        let prefix_dir = prefix_mgr::ensure_micro_prefix(effective_slug)?;
+        let effective_slug = bundle_builder::slugify_app_name(&app_slug);
+        let prefix_dir = prefix_mgr::ensure_micro_prefix(&effective_slug)?;
         let wine_bin = resolve_wine_binary()?;
         let wineserver_bin = resolve_wineserver_binary(&wine_bin);
 
@@ -1277,14 +1322,9 @@ pub async fn run_installer_in_prefix(exe_path: String, app_slug: String) -> Resu
                     let lnk_name = entry.file_name().to_string_lossy().to_lowercase();
                     if !lnk_name.contains("unins") && !lnk_name.contains("license") && !lnk_name.contains("help") {
                         if let Ok(content) = std::fs::read(entry.path()) {
-                            let s = String::from_utf8_lossy(&content);
-                            for chunk in s.split('\0') {
-                                if (chunk.starts_with("C:\\") || chunk.starts_with("c:\\")) && chunk.to_lowercase().ends_with(".exe") {
-                                    let rel = chunk[3..].replace('\\', "/");
-                                    let candidate = format!("drive_c/{}", rel);
-                                    if !installed_exes.contains(&candidate) && !is_system_or_installer_binary(&candidate) {
-                                        installed_exes.push(candidate);
-                                    }
+                            for candidate in extract_exes_from_lnk_bytes(&content) {
+                                if !installed_exes.contains(&candidate) {
+                                    installed_exes.push(candidate);
                                 }
                             }
                         }
@@ -1318,7 +1358,7 @@ pub async fn run_installer_in_prefix(exe_path: String, app_slug: String) -> Resu
             };
         }
 
-        let ranked = rank_installed_executables(installed_exes, effective_slug);
+        let ranked = rank_installed_executables(installed_exes, &effective_slug);
         Ok(ranked)
     })
     .await
@@ -1420,20 +1460,24 @@ pub async fn update_app_config(
         cfg["dpi"] = serde_json::Value::Number(serde_json::Number::from(dpi));
     }
 
-    std::fs::write(&config_path, serde_json::to_string_pretty(&cfg).unwrap())
+    let serialized = serde_json::to_string_pretty(&cfg)
+        .map_err(|e| format!("Failed to serialize updated config: {}", e))?;
+    std::fs::write(&config_path, serialized)
         .map_err(|e| format!("Failed to write updated config: {}", e))?;
 
-    if let Ok(app_cfg) = serde_json::from_value::<launcher_shim::SwifterAppConfig>(cfg) {
-        let launcher_script = launcher_shim::generate_launcher_script(&app_cfg);
-        let launcher_path = bundle.join("Contents/MacOS/launcher");
-        let _ = std::fs::write(&launcher_path, launcher_script);
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&launcher_path, std::fs::Permissions::from_mode(0o755));
+    let app_cfg = serde_json::from_value::<launcher_shim::SwifterAppConfig>(cfg)
+        .map_err(|e| format!("Invalid updated config schema: {}", e))?;
+    let launcher_script = launcher_shim::generate_launcher_script(&app_cfg);
+    let launcher_path = bundle.join("Contents/MacOS/launcher");
+    std::fs::write(&launcher_path, launcher_script)
+        .map_err(|e| format!("Failed to update launcher script: {}", e))?;
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&launcher_path, std::fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("Failed to set launcher permissions: {}", e))?;
 
-        // Synchronize prefix registry
-        let (_, prefix_dir) = get_prefix_dir_for_bundle(&bundle_path);
-        let _ = prefix_mgr::apply_dpi_and_retina_settings(&prefix_dir, app_cfg.dpi, app_cfg.enable_retina);
-    }
+    // Synchronize prefix registry
+    let (_, prefix_dir) = get_prefix_dir_for_bundle(&bundle_path);
+    prefix_mgr::apply_dpi_and_retina_settings(&prefix_dir, app_cfg.dpi, app_cfg.enable_retina)?;
 
     Ok(())
 }
@@ -1550,13 +1594,12 @@ pub fn get_prefix_dir_for_bundle(bundle_path: &str) -> (String, PathBuf) {
 
     let bundle = Path::new(bundle_path);
     let config_path = bundle.join("Contents/Resources/swifter.config.json");
-    let mut slug = bundle
+    let fallback_name = bundle
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "app".to_string())
-        .to_lowercase()
-        .replace(' ', "-");
-    let mut app_name = slug.clone();
+        .unwrap_or_else(|| "app".to_string());
+    let mut slug = bundle_builder::slugify_app_name(&fallback_name);
+    let mut app_name = fallback_name;
 
     if config_path.exists() {
         if let Ok(content) = std::fs::read_to_string(&config_path) {
@@ -1643,10 +1686,6 @@ pub async fn kill_prefix_processes(bundle_path: String) -> Result<String, String
     Ok(format!("All Wine processes in {}'s prefix have been terminated.", app_name))
 }
 
-fn escape_posix_single_quote(val: &str) -> String {
-    format!("'{}'", val.replace('\'', "'\\''"))
-}
-
 fn escape_applescript_string(val: &str) -> String {
     val.replace('\\', "\\\\").replace('"', "\\\"")
 }
@@ -1674,12 +1713,12 @@ pub async fn open_prefix_terminal(bundle_path: String) -> Result<(), String> {
 
     let terminal_script = format!(
         "export WINEPREFIX={}; export WINEARCH=win64; export PATH={}:$PATH; cd {}; clear; printf '%s\\n' {} {} {} 'Type \"wine <command>\" or \"wineserver -k\"' '';",
-        escape_posix_single_quote(&p_str),
-        escape_posix_single_quote(&bin_parent),
-        escape_posix_single_quote(&p_str),
-        escape_posix_single_quote(&format!("=== Swifter Wine Terminal ({}) ===", app_name)),
-        escape_posix_single_quote(&format!("Prefix: {}", p_str)),
-        escape_posix_single_quote(&format!("Wine: {}", wine_bin)),
+        launcher_shim::shell_single_quote(&p_str),
+        launcher_shim::shell_single_quote(&bin_parent),
+        launcher_shim::shell_single_quote(&p_str),
+        launcher_shim::shell_single_quote(&format!("=== Swifter Wine Terminal ({}) ===", app_name)),
+        launcher_shim::shell_single_quote(&format!("Prefix: {}", p_str)),
+        launcher_shim::shell_single_quote(&format!("Wine: {}", wine_bin)),
     );
 
     let apple_script = format!(
@@ -1788,5 +1827,77 @@ mod tests {
                 "drive_c/users/Public/helper.exe".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn test_extract_exes_from_lnk_bytes_filters_system_binaries() {
+        let payload = b"header\0C:\\Program Files\\Cool Game\\CoolGame.exe\0C:\\Windows\\System32\\notepad.exe\0c:\\Games\\Cool\\unins000.exe\0tail";
+        let exes = extract_exes_from_lnk_bytes(payload);
+        assert_eq!(exes, vec!["drive_c/Program Files/Cool Game/CoolGame.exe".to_string()]);
+    }
+
+    #[test]
+    fn test_get_prefix_dir_for_bundle_uses_config_or_slugified_stem() {
+        let (name, prefix) = get_prefix_dir_for_bundle("/Applications/Café Game.app");
+        assert_eq!(name, "Café Game");
+        assert!(prefix.ends_with("prefixes/cafe-game"));
+    }
+
+    #[test]
+    fn test_update_app_config_persists_changes_and_rejects_missing_bundle() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let temp_dir = std::env::temp_dir().join("swifter_test_update_app_config");
+        let _ = std::fs::remove_dir_all(&temp_dir);
+
+        let missing = rt.block_on(update_app_config(
+            temp_dir.join("Missing.app").to_string_lossy().to_string(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ));
+        assert!(missing.is_err());
+
+        let bundle = temp_dir.join("MockApp.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        std::fs::create_dir_all(bundle.join("Contents/Resources")).unwrap();
+        let initial = serde_json::json!({
+            "app_name": "MockApp",
+            "app_slug": "swifter-test-update-cfg",
+            "target_exe_relative": "app.exe",
+            "backend": "DXVK",
+            "enable_msync": true,
+            "enable_esync": true,
+            "enable_retina": true,
+            "dpi": 144,
+            "launch_args": "",
+            "custom_env": {}
+        });
+        std::fs::write(
+            bundle.join("Contents/Resources/swifter.config.json"),
+            serde_json::to_string_pretty(&initial).unwrap(),
+        )
+        .unwrap();
+
+        let res = rt.block_on(update_app_config(
+            bundle.to_string_lossy().to_string(),
+            Some("bin/game.exe".to_string()),
+            Some("D3DMetal".to_string()),
+            Some("-fullscreen".to_string()),
+            None,
+            Some(false),
+            Some(96),
+        ));
+        assert!(res.is_ok(), "update_app_config failed: {:?}", res);
+
+        let launcher = std::fs::read_to_string(bundle.join("Contents/MacOS/launcher")).unwrap();
+        assert!(launcher.contains("EXE_REL='bin/game.exe'"));
+        assert!(launcher.contains("BACKEND='D3DMetal'"));
+        assert!(launcher.contains("DPI=96"));
+
+        let _ = std::fs::remove_dir_all(prefix_mgr::get_prefix_dir("swifter-test-update-cfg"));
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

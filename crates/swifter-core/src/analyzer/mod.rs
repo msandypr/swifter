@@ -10,6 +10,7 @@ pub struct SwifterInspection {
     pub target_exe_name: String,
     pub game_folder_path: String,
     pub app_display_name: String,
+    pub app_slug: String,
     pub is_64bit: bool,
     pub detected_engine: String,
     pub recommended_backend: String,
@@ -100,11 +101,14 @@ pub fn inspect_target_path(dropped_path_str: &str) -> Result<SwifterInspection, 
         name_match || meta_match
     };
 
+    let app_slug = crate::engine::bundle_builder::slugify_app_name(&app_display_name);
+
     Ok(SwifterInspection {
         target_exe_path: scan.target_exe.to_string_lossy().to_string(),
         target_exe_name,
         game_folder_path: scan.game_root.to_string_lossy().to_string(),
         app_display_name,
+        app_slug,
         is_64bit: pe_meta.is_64bit,
         detected_engine: detected_engine_str,
         recommended_backend,

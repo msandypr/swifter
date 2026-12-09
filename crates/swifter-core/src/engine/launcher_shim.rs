@@ -16,8 +16,6 @@ pub struct SwifterAppConfig {
     pub launch_args: String,
     #[serde(default)]
     pub custom_env: std::collections::HashMap<String, String>,
-    #[serde(default)]
-    pub wine_custom_path: Option<String>,
 }
 
 fn default_retina() -> bool {
@@ -29,7 +27,7 @@ fn default_dpi() -> u32 {
 }
 
 /// Safely wraps any string in POSIX single quotes (`'...'` -> `'\''`).
-fn shell_single_quote(value: &str) -> String {
+pub fn shell_single_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
@@ -43,7 +41,7 @@ fn is_valid_env_key(key: &str) -> bool {
 }
 
 /// Splits a shell-style argument string while respecting single/double quotes and backslash escapes.
-fn split_shell_args(raw: &str) -> Vec<String> {
+pub fn split_shell_args(raw: &str) -> Vec<String> {
     let mut args = Vec::new();
     let mut current = String::new();
     let mut in_single = false;
@@ -106,10 +104,6 @@ pub fn generate_launcher_script(config: &SwifterAppConfig) -> String {
     script.push_str(&format!("ENABLE_RETINA={}\n", if config.enable_retina { "1" } else { "0" }));
     let dpi_val = if config.dpi == 0 { 144 } else { config.dpi };
     script.push_str(&format!("DPI={}\n", dpi_val));
-    script.push_str(&format!(
-        "WINE_CUSTOM_PATH={}\n",
-        shell_single_quote(config.wine_custom_path.as_deref().unwrap_or(""))
-    ));
 
     let parsed_args = split_shell_args(&config.launch_args);
     let quoted_args: Vec<String> = parsed_args.iter().map(|a| shell_single_quote(a)).collect();
@@ -126,12 +120,7 @@ pub fn generate_launcher_script(config: &SwifterAppConfig) -> String {
     script.push_str(r#"# Wine runtime discovery
 WINE_BIN=""
 
-# 1. Check custom path if configured
-if [ -n "$WINE_CUSTOM_PATH" ] && [ -x "$WINE_CUSTOM_PATH" ]; then
-    WINE_BIN="$WINE_CUSTOM_PATH"
-fi
-
-# 2. Check Swifter bundled runtime
+# 1. Check Swifter bundled runtime
 if [ -z "$WINE_BIN" ] && [ -x "$HOME/Library/Application Support/Swifter/runtimes/wine/bin/wine64" ]; then
     WINE_BIN="$HOME/Library/Application Support/Swifter/runtimes/wine/bin/wine64"
 elif [ -z "$WINE_BIN" ] && [ -x "$HOME/Library/Application Support/Swifter/runtimes/wine/bin/wine" ]; then
@@ -346,11 +335,9 @@ mod tests {
             dpi: 144,
             launch_args: r#"--mode="1280,720" -novid"#.to_string(),
             custom_env,
-            wine_custom_path: Some("/opt/custom/bin/wine64".to_string()),
         };
 
         let script = generate_launcher_script(&cfg);
-        assert!(script.contains("WINE_CUSTOM_PATH='/opt/custom/bin/wine64'"));
         assert!(script.contains("LAUNCH_ARGS_ARR=('--mode=1280,720' '-novid')"));
         assert!(script.contains("export GAME_LABEL='Bob'\\''s $Game'"));
         assert!(!script.contains("BAD;INJECT"));

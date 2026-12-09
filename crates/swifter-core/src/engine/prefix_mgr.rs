@@ -67,20 +67,20 @@ pub fn ensure_micro_prefix(app_slug: &str) -> Result<PathBuf, String> {
         .map_err(|e| format!("Failed to create dosdevices in prefix: {}", e))?;
 
     // Create dosdevices symlinks (c: -> ../drive_c, z: -> /)
-    safe_symlink(&PathBuf::from("../drive_c"), &dosdevices.join("c:"));
-    safe_symlink(&PathBuf::from("/"), &dosdevices.join("z:"));
+    safe_symlink(&PathBuf::from("../drive_c"), &dosdevices.join("c:"))?;
+    safe_symlink(&PathBuf::from("/"), &dosdevices.join("z:"))?;
 
     // Symlink shared windows subdirectories (system32, syswow64, fonts)
-    safe_symlink(&shared_runtime.join("drive_c/windows/system32"), &windows_dir.join("system32"));
-    safe_symlink(&shared_runtime.join("drive_c/windows/syswow64"), &windows_dir.join("syswow64"));
-    safe_symlink(&shared_runtime.join("drive_c/windows/fonts"), &windows_dir.join("fonts"));
+    safe_symlink(&shared_runtime.join("drive_c/windows/system32"), &windows_dir.join("system32"))?;
+    safe_symlink(&shared_runtime.join("drive_c/windows/syswow64"), &windows_dir.join("syswow64"))?;
+    safe_symlink(&shared_runtime.join("drive_c/windows/fonts"), &windows_dir.join("fonts"))?;
 
     // Symlink Program Files
-    safe_symlink(&shared_runtime.join("drive_c/Program Files"), &drive_c.join("Program Files"));
-    safe_symlink(&shared_runtime.join("drive_c/Program Files (x86)"), &drive_c.join("Program Files (x86)"));
+    safe_symlink(&shared_runtime.join("drive_c/Program Files"), &drive_c.join("Program Files"))?;
+    safe_symlink(&shared_runtime.join("drive_c/Program Files (x86)"), &drive_c.join("Program Files (x86)"))?;
 
     // Registry files: symlink system.reg to shared, keep user.reg and userdef.reg isolated
-    safe_symlink(&shared_runtime.join("system.reg"), &prefix_dir.join("system.reg"));
+    safe_symlink(&shared_runtime.join("system.reg"), &prefix_dir.join("system.reg"))?;
 
     let user_reg = prefix_dir.join("user.reg");
     if !user_reg.exists() {
@@ -180,12 +180,27 @@ pub fn sync_macos_fonts_to_shared_prefix() -> Result<usize, String> {
     Ok(count)
 }
 
-fn safe_symlink(target: &Path, link_path: &Path) {
-    if link_path.exists() || link_path.is_symlink() {
-        let _ = fs::remove_file(link_path);
-        let _ = fs::remove_dir(link_path);
+fn safe_symlink(target: &Path, link_path: &Path) -> Result<(), String> {
+    if link_path.is_symlink() {
+        fs::remove_file(link_path)
+            .map_err(|e| format!("Failed to replace symlink {}: {}", link_path.display(), e))?;
+    } else if link_path.exists() {
+        if link_path.is_dir() {
+            fs::remove_dir_all(link_path)
+                .map_err(|e| format!("Failed to replace directory {}: {}", link_path.display(), e))?;
+        } else {
+            fs::remove_file(link_path)
+                .map_err(|e| format!("Failed to replace file {}: {}", link_path.display(), e))?;
+        }
     }
-    let _ = symlink(target, link_path);
+    symlink(target, link_path).map_err(|e| {
+        format!(
+            "Failed to create symlink {} -> {}: {}",
+            link_path.display(),
+            target.display(),
+            e
+        )
+    })
 }
 
 /// Updates or inserts a registry key in a Wine .reg file string
@@ -237,6 +252,7 @@ pub fn update_or_insert_reg_key(content: &str, section_pattern: &str, key_name: 
 
 /// Applies the specified DPI (e.g. 96, 120, 144, 192) and Retina mode to user.reg and userdef.reg
 pub fn apply_dpi_and_retina_settings(prefix_dir: &Path, dpi: u32, enable_retina: bool) -> Result<(), String> {
+    fs::create_dir_all(prefix_dir).map_err(|e| format!("Failed to create prefix directory: {}", e))?;
     let user_reg = prefix_dir.join("user.reg");
     let dpi_val = if dpi == 0 { 96 } else { dpi };
     let hex_dpi = format!("{:08x}", dpi_val);
@@ -324,6 +340,30 @@ mod tests {
         let updated = fs::read_to_string(temp_dir.join("user.reg")).unwrap();
         assert!(updated.contains("\"LogPixels\"=dword:00000060"));
         assert!(updated.contains("\"RetinaMode\"=\"N\""));
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_safe_symlink_replaces_existing() {
+        let temp_dir = std::env::temp_dir().join("swifter_test_safe_symlink");
+        let _ = fs::remove_dir_all(&temp_dir);
+        fs::create_dir_all(&temp_dir).unwrap();
+
+        let target_a = temp_dir.join("a");
+        let target_b = temp_dir.join("b");
+        let link = temp_dir.join("link");
+        fs::create_dir_all(&target_a).unwrap();
+        fs::create_dir_all(&target_b).unwrap();
+        fs::write(link.join("stale"), b"1").ok();
+        fs::create_dir_all(&link).unwrap();
+        fs::write(link.join("stale.txt"), b"old").unwrap();
+
+        safe_symlink(&target_a, &link).unwrap();
+        assert_eq!(fs::read_link(&link).unwrap(), target_a);
+
+        safe_symlink(&target_b, &link).unwrap();
+        assert_eq!(fs::read_link(&link).unwrap(), target_b);
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

@@ -23,6 +23,53 @@ pub struct BuildAppOptions {
     pub cached_icns_path: Option<PathBuf>,
 }
 
+/// Produces the canonical prefix/bundle slug from an application display name.
+pub fn slugify_app_name(app_name: &str) -> String {
+    let s = slugify(app_name.trim(), "", "-", None);
+    if s.is_empty() {
+        "app".to_string()
+    } else {
+        s
+    }
+}
+
+fn sanitize_bundle_app_name(raw_name: &str) -> Result<String, String> {
+    let trimmed = raw_name.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." || trimmed.contains("..") {
+        return Err("Invalid application name".into());
+    }
+    let cleaned: String = trimmed
+        .chars()
+        .map(|c| if c == '/' || c == '\\' || c == '\0' { '-' } else { c })
+        .collect::<String>()
+        .trim()
+        .to_string();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." || cleaned.contains("..") {
+        return Err("Invalid application name".into());
+    }
+    Ok(cleaned)
+}
+
+fn is_shared_user_dir(dir: &Path) -> bool {
+    let mut shared = Vec::new();
+    if let Some(home) = dirs::home_dir() {
+        shared.push(home.clone());
+    }
+    if let Some(dl) = dirs::download_dir() {
+        shared.push(dl);
+    }
+    if let Some(dk) = dirs::desktop_dir() {
+        shared.push(dk);
+    }
+    if let Some(doc) = dirs::document_dir() {
+        shared.push(doc);
+    }
+    let canon_dir = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    shared
+        .into_iter()
+        .any(|s| fs::canonicalize(&s).unwrap_or(s) == canon_dir)
+}
+
 /// Assembles a native macOS .app bundle
 pub fn build_application_bundle(options: BuildAppOptions) -> Result<PathBuf, String> {
     if !options.game_folder_path.exists() {
@@ -32,15 +79,8 @@ pub fn build_application_bundle(options: BuildAppOptions) -> Result<PathBuf, Str
         ));
     }
 
-    let clean_app_name = options.app_name.trim();
-    if clean_app_name.is_empty() {
-        return Err("Application name cannot be empty".into());
-    }
-
-    let mut app_slug = slugify(clean_app_name, "", "-", None);
-    if app_slug.is_empty() {
-        app_slug = "app".to_string();
-    }
+    let clean_app_name = sanitize_bundle_app_name(&options.app_name)?;
+    let app_slug = slugify_app_name(&clean_app_name);
     let app_bundle_name = format!("{}.app", clean_app_name);
 
     // Determine target output directory
@@ -50,6 +90,9 @@ pub fn build_application_bundle(options: BuildAppOptions) -> Result<PathBuf, Str
     };
 
     let bundle_path = output_parent.join(&app_bundle_name);
+    if bundle_path.parent() != Some(output_parent.as_path()) {
+        return Err("Invalid application bundle path".into());
+    }
 
     // If an existing bundle with the same name exists, remove it cleanly before rebuilding
     if bundle_path.exists() {
@@ -72,7 +115,7 @@ pub fn build_application_bundle(options: BuildAppOptions) -> Result<PathBuf, Str
         .map_err(|e| format!("Failed to create bundle Resources directory: {}", e))?;
 
     // 1. Create Info.plist
-    let info_plist = generate_info_plist(&app_slug, clean_app_name);
+    let info_plist = generate_info_plist(&app_slug, &clean_app_name);
     fs::write(contents_dir.join("Info.plist"), info_plist)
         .map_err(|e| format!("Failed to write Info.plist: {}", e))?;
 
@@ -92,7 +135,6 @@ pub fn build_application_bundle(options: BuildAppOptions) -> Result<PathBuf, Str
         dpi: options.dpi.unwrap_or(144),
         launch_args: options.launch_args.unwrap_or_default(),
         custom_env: options.custom_env.unwrap_or_default(),
-        wine_custom_path: None,
     };
 
     let config_json = serde_json::to_string_pretty(&config)
@@ -181,14 +223,27 @@ pub fn build_application_bundle(options: BuildAppOptions) -> Result<PathBuf, Str
             .resize_exact(256, 256, image::imageops::FilterType::Lanczos3)
             .save(&target_png);
     }
-    // 6. Connect game payload (symlink or full copy)
+    // 6. Connect game payload (skip for prefix-installed drive_c apps; isolate single-exe drops in shared dirs)
     let payload_path = resources_dir.join("game_payload");
-    if options.copy_files_instead_of_symlink {
-        copy_dir_recursive(&options.game_folder_path, &payload_path)
-            .map_err(|e| format!("Failed to copy game payload: {}", e))?;
-    } else {
-        symlink(&options.game_folder_path, &payload_path)
-            .map_err(|e| format!("Failed to symlink game payload: {}", e))?;
+    if !options.target_exe_relative.starts_with("drive_c/") {
+        if is_shared_user_dir(&options.game_folder_path) {
+            let src_exe = options.game_folder_path.join(&options.target_exe_relative);
+            if src_exe.is_file() {
+                let dst_exe = payload_path.join(&options.target_exe_relative);
+                if let Some(parent) = dst_exe.parent() {
+                    fs::create_dir_all(parent)
+                        .map_err(|e| format!("Failed to create payload dir: {}", e))?;
+                }
+                fs::copy(&src_exe, &dst_exe)
+                    .map_err(|e| format!("Failed to copy target executable: {}", e))?;
+            }
+        } else if options.copy_files_instead_of_symlink {
+            copy_dir_recursive(&options.game_folder_path, &payload_path)
+                .map_err(|e| format!("Failed to copy game payload: {}", e))?;
+        } else {
+            symlink(&options.game_folder_path, &payload_path)
+                .map_err(|e| format!("Failed to symlink game payload: {}", e))?;
+        }
     }
 
     // 7. Ensure isolated micro-prefix is provisioned and apply DPI settings
@@ -350,6 +405,56 @@ mod tests {
         let perm = fs::metadata(&launcher).unwrap().permissions();
         assert_eq!(perm.mode() & 0o111, 0o111, "Launcher must be executable");
 
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_bundle_sanitizes_name_and_skips_payload_for_drive_c() {
+        let temp_dir = std::env::temp_dir().join("swifter_test_sanitize_and_drive_c");
+        let _ = fs::remove_dir_all(&temp_dir);
+        let game_folder = temp_dir.join("InstallerDir");
+        let out_dir = temp_dir.join("OutputApps");
+        fs::create_dir_all(&game_folder).unwrap();
+        fs::create_dir_all(&out_dir).unwrap();
+        fs::write(game_folder.join("unrelated.zip"), b"BIG").unwrap();
+
+        let bad_options = BuildAppOptions {
+            game_folder_path: game_folder.clone(),
+            target_exe_relative: "drive_c/Games/App/app.exe".to_string(),
+            app_name: "../Escape".to_string(),
+            backend_choice: "DXVK".to_string(),
+            enable_msync: true,
+            enable_esync: true,
+            enable_retina: true,
+            dpi: Some(144),
+            launch_args: None,
+            custom_env: None,
+            copy_files_instead_of_symlink: true,
+            output_dir: Some(out_dir.clone()),
+            cached_icns_path: None,
+        };
+        assert!(build_application_bundle(bad_options).is_err());
+
+        let slash_options = BuildAppOptions {
+            game_folder_path: game_folder,
+            target_exe_relative: "drive_c/Games/App/app.exe".to_string(),
+            app_name: "Mount/Blade".to_string(),
+            backend_choice: "DXVK".to_string(),
+            enable_msync: true,
+            enable_esync: true,
+            enable_retina: true,
+            dpi: Some(144),
+            launch_args: None,
+            custom_env: None,
+            copy_files_instead_of_symlink: true,
+            output_dir: Some(out_dir.clone()),
+            cached_icns_path: None,
+        };
+        let bundle = build_application_bundle(slash_options).unwrap();
+        assert_eq!(bundle.file_name().unwrap(), "Mount-Blade.app");
+        assert!(!bundle.join("Contents/Resources/game_payload").exists());
+
+        let _ = fs::remove_dir_all(prefix_mgr::get_prefix_dir("mount-blade"));
         let _ = fs::remove_dir_all(&temp_dir);
     }
 }
