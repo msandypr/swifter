@@ -16,6 +16,7 @@ pub struct SwifterInspection {
     pub is_anticheat_blocked: bool,
     pub anticheat_reason: Option<String>,
     pub icon_cached_path: Option<String>,
+    pub icon_data_url: Option<String>,
     pub exe_candidates: Vec<String>,
     pub is_installer: bool,
 }
@@ -56,10 +57,17 @@ pub fn inspect_target_path(dropped_path_str: &str) -> Result<SwifterInspection, 
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_default();
 
-    // 5. Extract icon and convert to Apple .icns
+    // 5. Extract icon and convert to Apple .icns (and cached .png preview)
     let icon_cached_path = icon_extract::extract_and_generate_icns(&scan.target_exe)
         .ok()
         .map(|p| p.to_string_lossy().to_string());
+    let icon_data_url = icon_cached_path.as_deref().and_then(|p| {
+        let png_path = Path::new(p).with_extension("png");
+        let bytes = std::fs::read(&png_path).ok()?;
+        use base64::Engine;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        Some(format!("data:image/png;base64,{}", b64))
+    });
 
     let candidates = scan
         .exe_candidates
@@ -103,6 +111,7 @@ pub fn inspect_target_path(dropped_path_str: &str) -> Result<SwifterInspection, 
         is_anticheat_blocked,
         anticheat_reason,
         icon_cached_path,
+        icon_data_url,
         exe_candidates: candidates,
         is_installer,
     })

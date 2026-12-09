@@ -11,6 +11,7 @@ export interface SwifterInspection {
   is_anticheat_blocked: boolean;
   anticheat_reason?: string | null;
   icon_cached_path?: string | null;
+  icon_data_url?: string | null;
   exe_candidates: string[];
   is_installer: boolean;
 }
