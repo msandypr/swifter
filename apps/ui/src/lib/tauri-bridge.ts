@@ -5,6 +5,7 @@ export interface SwifterInspection {
   target_exe_name: string;
   game_folder_path: string;
   app_display_name: string;
+  app_slug: string;
   is_64bit: boolean;
   detected_engine: string;
   recommended_backend: string;
@@ -27,6 +28,7 @@ export interface PackOptions {
   custom_env?: Record<string, string>;
   enable_retina?: boolean;
   dpi?: number;
+  cached_icns_path?: string | null;
 }
 
 export interface InstalledAppInfo {
@@ -80,6 +82,7 @@ export async function packToApp(options: PackOptions): Promise<string> {
     customEnv: options.custom_env || null,
     enableRetina: options.enable_retina !== undefined ? options.enable_retina : null,
     dpi: options.dpi !== undefined ? options.dpi : null,
+    cachedIcnsPath: options.cached_icns_path || null,
   });
 }
 
@@ -87,13 +90,15 @@ export async function dryRunCheck(
   exePath: string,
   backend: string,
   launchArgs?: string | null,
-  customEnv?: Record<string, string> | null
+  customEnv?: Record<string, string> | null,
+  appName?: string | null
 ): Promise<string[]> {
   return await invoke<string[]>('dry_run_check', {
     exePath,
     backend,
     launchArgs: launchArgs || null,
     customEnv: customEnv || null,
+    appName: appName || null,
   });
 }
 

@@ -312,9 +312,10 @@
         custom_env: options.customEnv,
         enable_retina: options.enableRetina,
         dpi: options.dpi,
+        cached_icns_path: inspection.icon_cached_path,
       });
 
-      currentProgressStep = 4;
+      currentProgressStep = 3;
       createdBundlePath = bundle;
       isProgressComplete = true;
     } catch (err: unknown) {
@@ -329,13 +330,14 @@
     exePath: string,
     backend: string,
     launchArgs?: string,
-    customEnv?: Record<string, string>
+    customEnv?: Record<string, string>,
+    appName?: string
   ) {
     isDryRunning = true;
     errorMessage = '';
     isShowTerminalLogs = false;
     try {
-      const logs = await dryRunCheck(exePath, backend, launchArgs, customEnv);
+      const logs = await dryRunCheck(exePath, backend, launchArgs, customEnv, appName);
       dryRunLogs = logs;
       isDryRunDrawerOpen = true;
     } catch (err: unknown) {

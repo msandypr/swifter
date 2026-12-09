@@ -7,9 +7,7 @@
       "dependencies": {
         "@tauri-apps/api": "^2",
         "@tauri-apps/plugin-opener": "^2",
-        "clsx": "^2.1.1",
         "lucide-svelte": "^1.0.1",
-        "tailwind-merge": "^3.7.0",
       },
       "devDependencies": {
         "@sveltejs/adapter-static": "^3.0.10",
@@ -27,20 +25,18 @@
     },
     "apps/desktop": {
       "name": "swifter-desktop",
-      "version": "0.3.0",
+      "version": "1.0.0",
       "devDependencies": {
         "@tauri-apps/cli": "^2",
       },
     },
     "apps/ui": {
       "name": "swifter-ui",
-      "version": "0.3.0",
+      "version": "1.0.0",
       "dependencies": {
         "@tauri-apps/api": "^2",
         "@tauri-apps/plugin-opener": "^2",
-        "clsx": "^2.1.1",
         "lucide-svelte": "^1.0.1",
-        "tailwind-merge": "^3.7.0",
       },
       "devDependencies": {
         "@sveltejs/adapter-static": "^3.0.10",
@@ -278,8 +274,6 @@
     "swifter-desktop": ["swifter-desktop@workspace:apps/desktop"],
 
     "swifter-ui": ["swifter-ui@workspace:apps/ui"],
-
-    "tailwind-merge": ["tailwind-merge@3.7.0", "", {}, "sha512-XPPUyAc+cvspz3lHTcR/QgPfW2A0lv/xQNIjX3HGhLR+Nq2lHaLq5MtTesHn8GUr3W3DguT2KT5x3NVgRtYwmA=="],
 
     "tailwindcss": ["tailwindcss@4.3.3", "", {}, "sha512-gOhV3P7ufE62QDGg1zVaTgCR+EtPv92k2nIhVcVKcLmxT1sUBsQGhnZj175j+MqRt4zLF7ic+sCYjfhxMxj7YQ=="],
 

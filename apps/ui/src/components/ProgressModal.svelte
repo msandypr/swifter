@@ -29,21 +29,17 @@
       desc: 'Inspecting binaries and extracting application icons...'
     },
     2: {
-      title: 'Configuring translation engine',
-      desc: 'Setting up graphics layer overrides and isolated micro-prefix...'
+      title: 'Building native macOS bundle',
+      desc: 'Configuring graphics layer, micro-prefix, Info.plist, and launcher...'
     },
     3: {
-      title: 'Building native macOS bundle',
-      desc: 'Writing launcher shim, Info.plist, and bundle resources...'
-    },
-    4: {
-      title: 'Finalizing application package',
-      desc: 'Configuring permissions and registering application bundle...'
+      title: 'Application package ready',
+      desc: 'Bundle created and registered in Applications.'
     }
   };
 
   let progressPercent = $derived(
-    isComplete ? 100 : Math.min(Math.max(currentStep * 25, 10), 95)
+    isComplete ? 100 : currentStep <= 1 ? 25 : 65
   );
   let activeStage = $derived(stages[currentStep] || stages[1]);
 </script>
@@ -104,7 +100,7 @@
                 {activeStage.title} ({progressPercent}%)
               </span>
               <span class="font-mono text-[11px] text-zinc-400 shrink-0">
-                Step {currentStep} of 4
+                Step {Math.min(currentStep, 3)} of 3
               </span>
             </div>
 

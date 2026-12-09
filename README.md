@@ -83,7 +83,6 @@ xattr -cr /Applications/Swifter.app
 swifter/
 ├── crates/
 │   └── swifter-core/            # Pure headless Rust packaging engine
-│       ├── recipes/             # Bundled engine translation presets
 │       └── src/
 │           ├── analyzer/        # PE parsing, folder heuristics & icon extraction
 │           │   ├── pe_parser.rs
@@ -93,8 +92,7 @@ swifter/
 │               ├── prefix_mgr.rs
 │               ├── launcher_shim.rs
 │               ├── bundle_builder.rs
-│               ├── runtime_downloader.rs
-│               └── recipes.rs
+│               └── runtime_downloader.rs
 ├── apps/
 │   ├── desktop/                 # Tauri native desktop harness
 │   │   ├── src/
@@ -151,7 +149,7 @@ bun run version:sync
 ### Verification & Testing
 
 ```bash
-# Rust workspace unit and integration tests (16 tests)
+# Rust workspace unit and integration tests
 bun run test
 # or: cargo test --workspace
 

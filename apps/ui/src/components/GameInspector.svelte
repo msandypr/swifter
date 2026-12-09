@@ -49,7 +49,8 @@
       exePath: string,
       backend: string,
       launchArgs?: string,
-      customEnv?: Record<string, string>
+      customEnv?: Record<string, string>,
+      appName?: string
     ) => void;
     onBack: () => void;
     isPacking?: boolean;
@@ -109,8 +110,7 @@
 
   function resolveDryRunExePath(selected: string): string {
     if (!selected) return inspection.target_exe_path;
-    if (selected.startsWith('/')) return selected;
-    if (selected.startsWith('drive_c/')) return inspection.target_exe_path;
+    if (selected.startsWith('/') || selected.startsWith('drive_c/')) return selected;
     const normRoot = inspection.game_folder_path.replace(/[\\/]+$/, '');
     return `${normRoot}/${selected}`;
   }
@@ -159,12 +159,8 @@
     isRunningInstaller = true;
     installerMessage = 'Running setup wizard in Wine...';
     try {
-      const slug =
-        (appName.trim() || inspection.app_display_name)
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-+|-+$/g, '') || 'app';
-      const discovered = await runInstallerInPrefix(inspection.target_exe_path, slug);
+      const targetName = appName.trim() || inspection.app_display_name;
+      const discovered = await runInstallerInPrefix(inspection.target_exe_path, targetName);
       installerDiscoveredExes = discovered;
       if (discovered.length > 0) {
         selectedTargetExe = discovered[0];
@@ -560,7 +556,8 @@
           resolveDryRunExePath(selectedTargetExe),
           selectedBackend,
           launchArgs.trim() || undefined,
-          parseEnvLines(customEnvText)
+          parseEnvLines(customEnvText),
+          appName.trim() || inspection.app_display_name
         )}
       disabled={isDryRunning || actionsDisabled}
       class="inline-flex items-center gap-2 min-h-[38px] px-4 py-2 rounded-xl border border-white/[0.1] bg-[#1b1b1f] hover:bg-[#232329] disabled:opacity-40 text-xs font-medium text-zinc-200 transition-colors"
