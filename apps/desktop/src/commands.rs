@@ -1713,6 +1713,14 @@ pub async fn kill_prefix_processes(bundle_path: String) -> Result<String, String
     Ok(format!("All Wine processes in {}'s prefix have been terminated.", app_name))
 }
 
+fn escape_posix_single_quote(val: &str) -> String {
+    format!("'{}'", val.replace('\'', "'\\''"))
+}
+
+fn escape_applescript_string(val: &str) -> String {
+    val.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
 /// 19. Opens macOS Terminal.app configured with the application's WINEPREFIX and Wine environment
 #[tauri::command]
 pub async fn open_prefix_terminal(bundle_path: String) -> Result<(), String> {
@@ -1733,13 +1741,18 @@ pub async fn open_prefix_terminal(bundle_path: String) -> Result<(), String> {
     let p_str = prefix_dir.to_string_lossy().to_string();
 
     let terminal_script = format!(
-        "export WINEPREFIX='{}'; export WINEARCH=win64; export PATH='{}':$PATH; cd '{}'; clear; echo '=== Swifter Wine Terminal ({}) ==='; echo 'Prefix: {}'; echo 'Wine: {}'; echo 'Type \"wine <command>\" or \"wineserver -k\"'; echo '';",
-        p_str, bin_parent, p_str, app_name, p_str, wine_bin
+        "export WINEPREFIX={}; export WINEARCH=win64; export PATH={}:$PATH; cd {}; clear; printf '%s\\n' {} {} {} 'Type \"wine <command>\" or \"wineserver -k\"' '';",
+        escape_posix_single_quote(&p_str),
+        escape_posix_single_quote(&bin_parent),
+        escape_posix_single_quote(&p_str),
+        escape_posix_single_quote(&format!("=== Swifter Wine Terminal ({}) ===", app_name)),
+        escape_posix_single_quote(&format!("Prefix: {}", p_str)),
+        escape_posix_single_quote(&format!("Wine: {}", wine_bin)),
     );
 
     let apple_script = format!(
         "tell application \"Terminal\"\n do script \"{}\"\n activate\n end tell",
-        terminal_script.replace('"', "\\\"")
+        escape_applescript_string(&terminal_script)
     );
 
     Command::new("osascript")

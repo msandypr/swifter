@@ -51,9 +51,15 @@ pub fn build_application_bundle(options: BuildAppOptions) -> Result<PathBuf, Str
 
     let bundle_path = output_parent.join(&app_bundle_name);
 
-    // If an existing bundle with the same name exists, safely remove it
+    // If an existing bundle with the same name exists, remove it cleanly before rebuilding
     if bundle_path.exists() {
-        let _ = fs::remove_dir_all(&bundle_path);
+        fs::remove_dir_all(&bundle_path).map_err(|e| {
+            format!(
+                "Failed to remove existing application bundle at {}: {}",
+                bundle_path.display(),
+                e
+            )
+        })?;
     }
 
     let contents_dir = bundle_path.join("Contents");
@@ -169,6 +175,7 @@ pub fn build_application_bundle(options: BuildAppOptions) -> Result<PathBuf, Str
         let temp_fallback = std::env::temp_dir().join(format!("{}_fallback.icns", app_slug));
         if icon_extract::pack_image_to_icns(&fallback_img, &temp_fallback).is_ok() {
             let _ = fs::copy(&temp_fallback, &target_icns);
+            let _ = fs::remove_file(&temp_fallback);
         }
         let _ = fallback_img
             .resize_exact(256, 256, image::imageops::FilterType::Lanczos3)
@@ -219,7 +226,18 @@ fn get_default_applications_dir() -> Result<PathBuf, String> {
     Ok(user_apps)
 }
 
+fn escape_xml(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
 fn generate_info_plist(app_slug: &str, app_name: &str) -> String {
+    let safe_slug = escape_xml(app_slug);
+    let safe_name = escape_xml(app_name);
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -246,7 +264,7 @@ fn generate_info_plist(app_slug: &str, app_name: &str) -> String {
 </dict>
 </plist>
 "#,
-        app_slug, app_name, app_name
+        safe_slug, safe_name, safe_name
     )
 }
 
@@ -285,6 +303,10 @@ mod tests {
         assert!(plist.contains("<string>AppIcon</string>"));
         assert!(plist.contains("<key>NSHighResolutionCapable</key>"));
         assert!(!plist.contains("<key>LSUIElement</key>"));
+
+        let escaped = generate_info_plist("mount-blade", "Mount & Blade <Warband>");
+        assert!(escaped.contains("<string>Mount &amp; Blade &lt;Warband&gt;</string>"));
+        assert!(!escaped.contains("Mount & Blade"));
     }
 
     #[test]

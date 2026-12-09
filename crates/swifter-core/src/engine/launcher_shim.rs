@@ -28,6 +28,68 @@ fn default_dpi() -> u32 {
     144
 }
 
+/// Safely wraps any string in POSIX single quotes (`'...'` -> `'\''`).
+fn shell_single_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn is_valid_env_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Splits a shell-style argument string while respecting single/double quotes and backslash escapes.
+fn split_shell_args(raw: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    let mut has_token = false;
+
+    for ch in raw.chars() {
+        if escaped {
+            current.push(ch);
+            escaped = false;
+            has_token = true;
+            continue;
+        }
+        if ch == '\\' && !in_single {
+            escaped = true;
+            has_token = true;
+            continue;
+        }
+        if ch == '\'' && !in_double {
+            in_single = !in_single;
+            has_token = true;
+            continue;
+        }
+        if ch == '"' && !in_single {
+            in_double = !in_double;
+            has_token = true;
+            continue;
+        }
+        if ch.is_whitespace() && !in_single && !in_double {
+            if has_token {
+                args.push(std::mem::take(&mut current));
+                has_token = false;
+            }
+            continue;
+        }
+        current.push(ch);
+        has_token = true;
+    }
+
+    if has_token {
+        args.push(current);
+    }
+    args
+}
+
 /// Generates the POSIX shell script content for Contents/MacOS/launcher
 pub fn generate_launcher_script(config: &SwifterAppConfig) -> String {
     let mut script = String::from("#!/bin/bash\nset -e\n\n");
@@ -35,16 +97,24 @@ pub fn generate_launcher_script(config: &SwifterAppConfig) -> String {
     script.push_str("CONTENTS_DIR=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\"\n");
     script.push_str("RESOURCES_DIR=\"$CONTENTS_DIR/Resources\"\n");
     script.push_str("PAYLOAD_DIR=\"$RESOURCES_DIR/game_payload\"\n");
-    script.push_str(&format!("APP_SLUG=\"{}\"\n", config.app_slug));
-    script.push_str(&format!("APP_NAME=\"{}\"\n", config.app_name));
-    script.push_str(&format!("EXE_REL=\"{}\"\n", config.target_exe_relative));
-    script.push_str(&format!("BACKEND=\"{}\"\n", config.backend));
+    script.push_str(&format!("APP_SLUG={}\n", shell_single_quote(&config.app_slug)));
+    script.push_str(&format!("APP_NAME={}\n", shell_single_quote(&config.app_name)));
+    script.push_str(&format!("EXE_REL={}\n", shell_single_quote(&config.target_exe_relative)));
+    script.push_str(&format!("BACKEND={}\n", shell_single_quote(&config.backend)));
     script.push_str(&format!("ENABLE_MSYNC={}\n", if config.enable_msync { "1" } else { "0" }));
     script.push_str(&format!("ENABLE_ESYNC={}\n", if config.enable_esync { "1" } else { "0" }));
     script.push_str(&format!("ENABLE_RETINA={}\n", if config.enable_retina { "1" } else { "0" }));
     let dpi_val = if config.dpi == 0 { 144 } else { config.dpi };
     script.push_str(&format!("DPI={}\n", dpi_val));
-    script.push_str(&format!("LAUNCH_ARGS=\"{}\"\n", config.launch_args.replace('"', "\\\"")));
+    script.push_str(&format!(
+        "WINE_CUSTOM_PATH={}\n",
+        shell_single_quote(config.wine_custom_path.as_deref().unwrap_or(""))
+    ));
+
+    let parsed_args = split_shell_args(&config.launch_args);
+    let quoted_args: Vec<String> = parsed_args.iter().map(|a| shell_single_quote(a)).collect();
+    script.push_str(&format!("LAUNCH_ARGS_ARR=({})\n", quoted_args.join(" ")));
+    script.push_str(&format!("LAUNCH_ARGS={}\n", shell_single_quote(&config.launch_args)));
 
     // Prefix path
     script.push_str("\n# Micro-Prefix location & Architecture\n");
@@ -57,8 +127,8 @@ pub fn generate_launcher_script(config: &SwifterAppConfig) -> String {
 WINE_BIN=""
 
 # 1. Check custom path if configured
-if [ -n "" ]; then
-    WINE_BIN=""
+if [ -n "$WINE_CUSTOM_PATH" ] && [ -x "$WINE_CUSTOM_PATH" ]; then
+    WINE_BIN="$WINE_CUSTOM_PATH"
 fi
 
 # 2. Check Swifter bundled runtime
@@ -154,21 +224,18 @@ if [ -f "$WINEPREFIX/user.reg" ] && [ -n "$DPI" ]; then
 fi
 "#);
 
-    // Custom environment variables from config
-    for (k, v) in &config.custom_env {
-        script.push_str(&format!("export {}=\"{}\"\n", k, v));
+    // Custom environment variables from config (validated keys, single-quoted values)
+    let mut env_keys: Vec<&String> = config.custom_env.keys().collect();
+    env_keys.sort();
+    for k in env_keys {
+        if is_valid_env_key(k) {
+            let v = &config.custom_env[k];
+            script.push_str(&format!("export {}={}\n", k, shell_single_quote(v)));
+        }
     }
 
     // Launch execution
     script.push_str(r#"
-# If config file specifies target_exe_relative dynamically, read it
-if [ -f "$RESOURCES_DIR/swifter.config.json" ]; then
-    CFG_EXE="$(grep -o '"target_exe_relative"[^,]*' "$RESOURCES_DIR/swifter.config.json" | cut -d'"' -f4)"
-    if [ -n "$CFG_EXE" ]; then
-        EXE_REL="$CFG_EXE"
-    fi
-fi
-
 # Resolve executable path (checks game payload, prefix root, prefix drive_c, or wine-shared)
 TARGET_EXE=""
 
@@ -195,20 +262,12 @@ if [ -z "$TARGET_EXE" ] || echo "$EXE_REL" | grep -qiE "setup|install"; then
 fi
 
 if [ -z "$TARGET_EXE" ] || [ ! -f "$TARGET_EXE" ]; then
-    osascript -e "display alert \"Executable Missing\" message \"Could not find executable: $EXE_REL\nSearched in payload, prefix, and AppData.\" as critical"
+    osascript -e 'on run argv' -e 'display alert "Executable Missing" message ("Could not find executable: " & (item 1 of argv) & "\nSearched in payload, prefix, and AppData.") as critical' -e 'end run' "$EXE_REL"
     exit 1
 fi
 
 # Set working directory to executable folder so assets load relatively
 cd "$(dirname "$TARGET_EXE")"
-
-# Check dynamic launch arguments from swifter.config.json if present
-if [ -f "$RESOURCES_DIR/swifter.config.json" ]; then
-    DYNAMIC_ARGS="$(grep -o '"launch_args"[^,]*' "$RESOURCES_DIR/swifter.config.json" | head -n 1 | cut -d'"' -f4 || echo "")"
-    if [ -n "$DYNAMIC_ARGS" ]; then
-        LAUNCH_ARGS="$DYNAMIC_ARGS"
-    fi
-fi
 
 # Locate wineserver binary to accurately monitor prefix session lifecycle
 WINESERVER_BIN="$(dirname "$WINE_BIN")/wineserver"
@@ -229,8 +288,8 @@ fi
 echo "=========================================" >> "$LOG_FILE"
 
 # Execute target binary via Wine in the background with configured launch arguments
-if [ -n "$LAUNCH_ARGS" ]; then
-    "$WINE_BIN" "$TARGET_EXE" $LAUNCH_ARGS "$@" >> "$LOG_FILE" 2>&1 &
+if [ ${#LAUNCH_ARGS_ARR[@]} -gt 0 ]; then
+    "$WINE_BIN" "$TARGET_EXE" "${LAUNCH_ARGS_ARR[@]}" "$@" >> "$LOG_FILE" 2>&1 &
 else
     "$WINE_BIN" "$TARGET_EXE" "$@" >> "$LOG_FILE" 2>&1 &
 fi
@@ -249,4 +308,62 @@ else
 fi
 "#);
     script
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::process::Command;
+
+    #[test]
+    fn test_shell_single_quote_and_args_splitting() {
+        assert_eq!(shell_single_quote("it's $(evil)"), "'it'\\''s $(evil)'");
+        assert_eq!(
+            split_shell_args(r#"-windowed --title "Mount & Blade" --opt='a,b'"#),
+            vec!["-windowed", "--title", "Mount & Blade", "--opt=a,b"]
+        );
+        assert!(is_valid_env_key("DXVK_HUD"));
+        assert!(!is_valid_env_key("BAD;KEY"));
+        assert!(!is_valid_env_key("1BAD"));
+    }
+
+    #[test]
+    fn test_launcher_script_escapes_special_chars_and_passes_bash_syntax() {
+        let mut custom_env = HashMap::new();
+        custom_env.insert("DXVK_HUD".to_string(), "fps,devinfo".to_string());
+        custom_env.insert("BAD;INJECT".to_string(), "ignored".to_string());
+        custom_env.insert("GAME_LABEL".to_string(), "Bob's $Game".to_string());
+
+        let cfg = SwifterAppConfig {
+            app_name: "Assassin's & $(Test)".to_string(),
+            app_slug: "assassins-test".to_string(),
+            target_exe_relative: "Binaries/Win64/Game's.exe".to_string(),
+            backend: "DXVK".to_string(),
+            enable_msync: true,
+            enable_esync: true,
+            enable_retina: true,
+            dpi: 144,
+            launch_args: r#"--mode="1280,720" -novid"#.to_string(),
+            custom_env,
+            wine_custom_path: Some("/opt/custom/bin/wine64".to_string()),
+        };
+
+        let script = generate_launcher_script(&cfg);
+        assert!(script.contains("WINE_CUSTOM_PATH='/opt/custom/bin/wine64'"));
+        assert!(script.contains("LAUNCH_ARGS_ARR=('--mode=1280,720' '-novid')"));
+        assert!(script.contains("export GAME_LABEL='Bob'\\''s $Game'"));
+        assert!(!script.contains("BAD;INJECT"));
+        assert!(!script.contains("cut -d'\"'"));
+
+        let temp_script = std::env::temp_dir().join("swifter_launcher_escape_test.sh");
+        std::fs::write(&temp_script, &script).unwrap();
+        let syntax = Command::new("bash").arg("-n").arg(&temp_script).output().unwrap();
+        let _ = std::fs::remove_file(&temp_script);
+        assert!(
+            syntax.status.success(),
+            "Launcher bash -n failed: {}",
+            String::from_utf8_lossy(&syntax.stderr)
+        );
+    }
 }
