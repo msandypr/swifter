@@ -160,7 +160,7 @@
       class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/5 transition-all"
     >
       <ArrowLeft class="w-4 h-4" />
-      Back to Dropzone
+      Back to Installation
     </button>
 
     <div class="flex items-center gap-2">

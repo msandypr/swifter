@@ -364,7 +364,7 @@
       <div class="space-y-1">
         <h3 class="text-sm font-semibold text-zinc-200">No Applications Found</h3>
         <p class="text-xs text-zinc-400 max-w-sm leading-relaxed">
-          You haven't converted any applications yet. Drop a Windows .exe or folder in Convert to get started.
+          You haven't installed any applications yet. Drop a Windows .exe or folder in Install to get started.
         </p>
       </div>
       <button
@@ -372,7 +372,7 @@
         class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-100 hover:bg-white text-xs font-semibold text-zinc-950 transition-colors cursor-pointer"
       >
         <PackagePlus class="w-4 h-4" />
-        Convert an App
+        Install an App
       </button>
     </div>
   {:else}

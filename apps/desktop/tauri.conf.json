@@ -14,10 +14,10 @@
     "windows": [
       {
         "title": "Swifter",
-        "width": 940,
-        "height": 700,
+        "width": 920,
+        "height": 560,
         "minWidth": 820,
-        "minHeight": 600,
+        "minHeight": 520,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true
       }

@@ -37,7 +37,9 @@
     Trash2,
     AlertTriangle,
     ChevronDown,
-    ChevronUp
+    ChevronUp,
+    ChevronRight,
+    XCircle
   } from 'lucide-svelte';
 
   type ActiveTab = 'packer' | 'shelf' | 'settings' | 'about';
@@ -94,9 +96,31 @@
         runtime_path: null,
         has_dxvk: false,
         has_d3dmetal: false,
+        has_winemetalgl: false,
+        has_vcredist: false,
+        has_core_fonts: false,
       };
     }
   }
+
+  const hasAllRuntimeDeps = $derived(
+    Boolean(
+      runtimeStatus?.has_dxvk &&
+        runtimeStatus?.has_winemetalgl &&
+        runtimeStatus?.has_vcredist &&
+        runtimeStatus?.has_core_fonts
+    )
+  );
+
+  const runtimeState = $derived<'loading' | 'missing' | 'partial' | 'ready'>(
+    !runtimeStatus
+      ? 'loading'
+      : !runtimeStatus.is_installed
+        ? 'missing'
+        : hasAllRuntimeDeps
+          ? 'ready'
+          : 'partial'
+  );
 
   onMount(() => {
     refreshRuntimeStatus();
@@ -332,57 +356,120 @@
 
 <div class="flex-1 flex h-full w-full overflow-hidden bg-[#111113] text-zinc-200">
   <!-- Native macOS Sidebar -->
-  <aside class="w-52 shrink-0 bg-[#161618] border-r border-white/[0.06] flex flex-col">
+  <aside class="w-56 shrink-0 bg-[#161618] border-r border-white/[0.06] flex flex-col">
     <!-- Dedicated traffic-lights drag region -->
     <div data-tauri-drag-region class="h-11 shrink-0"></div>
 
     <!-- Primary Navigation -->
-    <nav class="flex-1 p-2.5 space-y-0.5 overflow-y-auto">
+    <nav class="flex-1 p-2.5 space-y-0.5 overflow-y-auto" aria-label="Main navigation">
       <button
+        type="button"
         onclick={() => (activeTab = 'packer')}
-        class="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer {activeTab === 'packer' ? 'bg-white/[0.09] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'}"
+        class="w-full min-h-[38px] flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors {activeTab === 'packer' ? 'bg-white/[0.09] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'}"
       >
-        <Package class="w-4 h-4 shrink-0 {activeTab === 'packer' ? 'text-zinc-200' : 'text-zinc-500'}" />
-        <span>Convert</span>
+        <Package class="w-4 h-4 shrink-0 {activeTab === 'packer' ? 'text-zinc-100' : 'text-zinc-400'}" aria-hidden="true" />
+        <span>Install</span>
       </button>
 
       <button
+        type="button"
         onclick={() => (activeTab = 'shelf')}
-        class="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer {activeTab === 'shelf' ? 'bg-white/[0.09] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'}"
+        class="w-full min-h-[38px] flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors {activeTab === 'shelf' ? 'bg-white/[0.09] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'}"
       >
-        <Library class="w-4 h-4 shrink-0 {activeTab === 'shelf' ? 'text-zinc-200' : 'text-zinc-500'}" />
+        <Library class="w-4 h-4 shrink-0 {activeTab === 'shelf' ? 'text-zinc-100' : 'text-zinc-400'}" aria-hidden="true" />
         <span>Library</span>
       </button>
 
       <button
+        type="button"
         onclick={() => (activeTab = 'settings')}
-        class="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer {activeTab === 'settings' ? 'bg-white/[0.09] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'}"
+        class="w-full min-h-[38px] flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors {activeTab === 'settings' ? 'bg-white/[0.09] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'}"
       >
-        <Settings class="w-4 h-4 shrink-0 {activeTab === 'settings' ? 'text-zinc-200' : 'text-zinc-500'}" />
+        <Settings class="w-4 h-4 shrink-0 {activeTab === 'settings' ? 'text-zinc-100' : 'text-zinc-400'}" aria-hidden="true" />
         <span>Settings</span>
       </button>
 
       <button
+        type="button"
         onclick={() => (activeTab = 'about')}
-        class="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer {activeTab === 'about' ? 'bg-white/[0.09] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'}"
+        class="w-full min-h-[38px] flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors {activeTab === 'about' ? 'bg-white/[0.09] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'}"
       >
-        <Info class="w-4 h-4 shrink-0 {activeTab === 'about' ? 'text-zinc-200' : 'text-zinc-500'}" />
+        <Info class="w-4 h-4 shrink-0 {activeTab === 'about' ? 'text-zinc-100' : 'text-zinc-400'}" aria-hidden="true" />
         <span>About</span>
       </button>
     </nav>
 
-    <!-- Only surface actionable warning when Wine runtime is missing -->
-    {#if runtimeStatus && !runtimeStatus.is_installed}
-      <div class="p-2.5 border-t border-white/[0.06] shrink-0">
-        <button
-          onclick={() => (activeTab = 'settings')}
-          class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/20 text-[11px] text-amber-300 transition-colors cursor-pointer"
-        >
-          <span>Wine missing</span>
-          <span class="font-medium">Install</span>
-        </button>
-      </div>
-    {/if}
+    <!-- Unified Runtime Status & App Identity Card -->
+    <div class="p-2.5 shrink-0">
+      <button
+        type="button"
+        onclick={() => (activeTab = 'settings')}
+        aria-label="Open runtime settings and details"
+        class="w-full text-left rounded-xl p-2.5 border border-white/[0.08] hover:border-white/[0.15] bg-[#1b1b1f] hover:bg-[#222227] active:bg-[#27272d] transition-colors space-y-2.5"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div
+              class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border
+                {runtimeState === 'missing'
+                  ? 'bg-rose-500/15 border-rose-500/25 text-rose-300'
+                  : runtimeState === 'partial'
+                    ? 'bg-amber-500/15 border-amber-400/25 text-amber-300'
+                    : runtimeState === 'ready'
+                      ? 'bg-emerald-500/15 border-emerald-500/25 text-emerald-300'
+                      : 'bg-white/[0.06] border-white/[0.1] text-zinc-300'}"
+            >
+              {#if runtimeState === 'missing'}
+                <XCircle class="w-3.5 h-3.5" aria-hidden="true" />
+              {:else if runtimeState === 'partial'}
+                <AlertTriangle class="w-3.5 h-3.5" aria-hidden="true" />
+              {:else if runtimeState === 'ready'}
+                <CheckCircle2 class="w-3.5 h-3.5" aria-hidden="true" />
+              {:else}
+                <div class="w-3.5 h-3.5 border-2 border-zinc-400 border-t-transparent rounded-full animate-spin" aria-hidden="true"></div>
+              {/if}
+            </div>
+            <span
+              class="text-xs font-semibold truncate
+                {runtimeState === 'missing'
+                  ? 'text-rose-300'
+                  : runtimeState === 'partial'
+                    ? 'text-amber-300'
+                    : runtimeState === 'ready'
+                      ? 'text-emerald-300'
+                      : 'text-zinc-300'}"
+            >
+              {runtimeState === 'missing'
+                ? 'Wine Missing'
+                : runtimeState === 'partial'
+                  ? 'Setup Incomplete'
+                  : runtimeState === 'ready'
+                    ? 'Runtime Ready'
+                    : 'Checking...'}
+            </span>
+          </div>
+          <ChevronRight class="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
+        </div>
+
+        <div class="flex items-center gap-2.5">
+          <img
+            src="/logo-swifter.png"
+            alt="Swifter"
+            width="28"
+            height="28"
+            class="w-7 h-7 rounded-lg object-contain shrink-0"
+          />
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-zinc-100 leading-tight truncate">
+              Swifter v{APP_VERSION}
+            </div>
+            <div class="text-[11px] text-zinc-400 leading-tight truncate">
+              @msandypr
+            </div>
+          </div>
+        </div>
+      </button>
+    </div>
   </aside>
 
   <!-- Right Main Workspace -->
@@ -397,7 +484,7 @@
           {activeTab === 'packer'
             ? inspection
               ? inspection.app_display_name
-              : 'Convert Windows App'
+              : 'Install Windows App'
             : activeTab === 'shelf'
               ? 'Library'
               : activeTab === 'settings'
@@ -414,17 +501,39 @@
           <AlertCircle class="w-4 h-4 text-rose-400 shrink-0" />
           <span>{errorMessage}</span>
         </div>
-        <button onclick={() => (errorMessage = '')} class="p-1 hover:bg-zinc-800 rounded cursor-pointer">
-          <X class="w-3.5 h-3.5" />
+        <button
+          onclick={() => (errorMessage = '')}
+          aria-label="Dismiss error"
+          class="p-1.5 hover:bg-zinc-800 rounded cursor-pointer"
+        >
+          <X class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
     {/if}
 
     <!-- Scrollable Workspace Body -->
-    <div class="flex-1 min-h-0 overflow-y-auto px-6 py-5">
+    <main class="flex-1 min-h-0 overflow-y-auto px-6 py-4">
       {#if activeTab === 'packer'}
         {#if !inspection}
-          <div class="w-full max-w-4xl mx-auto flex flex-col space-y-5">
+          <div class="w-full max-w-4xl mx-auto flex flex-col space-y-3.5">
+            {#if runtimeState === 'missing'}
+              <div class="rounded-xl px-4 py-2.5 bg-[#18181b] border border-rose-500/35 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <XCircle class="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
+                  <p class="text-xs text-zinc-200">
+                    Wine runtime is not installed yet. Install it in Settings before launching packaged apps.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onclick={() => (activeTab = 'settings')}
+                  class="min-h-[44px] px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white active:bg-zinc-200 text-zinc-950 text-xs font-semibold transition-colors shrink-0"
+                >
+                  Open Settings
+                </button>
+              </div>
+            {/if}
+
             <Dropzone onSelectPath={handleInspectPath} {isAnalyzing} />
             <Guide />
           </div>
@@ -462,7 +571,7 @@
           <About />
         </div>
       {/if}
-    </div>
+    </main>
   </div>
 
   <!-- User Agreement Confirmation Modal: Install Runtime -->
