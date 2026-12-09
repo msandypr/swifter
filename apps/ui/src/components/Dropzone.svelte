@@ -10,6 +10,7 @@
   } = $props();
 
   let isDragging = $state(false);
+  let isPicking = $state(false);
 
   onMount(() => {
     let unlisten: (() => void) | undefined;
@@ -64,7 +65,8 @@
   }
 
   async function handleClick() {
-    if (isAnalyzing) return;
+    if (isAnalyzing || isPicking) return;
+    isPicking = true;
     try {
       const selected = await pickFileOrFolder();
       if (selected) {
@@ -72,6 +74,8 @@
       }
     } catch (err) {
       console.warn('Failed to open file picker:', err);
+    } finally {
+      isPicking = false;
     }
   }
 </script>
@@ -83,7 +87,7 @@
     ondragover={handleDragOver}
     ondragleave={handleDragLeave}
     ondrop={handleDrop}
-    disabled={isAnalyzing}
+    disabled={isAnalyzing || isPicking}
     class="w-full min-h-[172px] rounded-xl border border-dashed px-6 py-5 flex flex-col items-center justify-center text-center transition-colors duration-150 disabled:opacity-60
       {isDragging
         ? 'border-zinc-300 bg-white/[0.06]'

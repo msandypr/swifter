@@ -91,19 +91,39 @@
   let installerDiscoveredExes = $state<string[]>([]);
   let installerMessage = $state('');
 
+  function toRelativeExe(exePath: string, rootPath: string): string {
+    const normRoot = rootPath.replace(/[\\/]+$/, '');
+    if (normRoot && (exePath.startsWith(normRoot + '/') || exePath.startsWith(normRoot + '\\'))) {
+      return exePath.slice(normRoot.length + 1);
+    }
+    return exePath;
+  }
+
+  function resolveDryRunExePath(selected: string): string {
+    if (!selected) return inspection.target_exe_path;
+    if (selected.startsWith('/')) return selected;
+    if (selected.startsWith('drive_c/')) return inspection.target_exe_path;
+    const normRoot = inspection.game_folder_path.replace(/[\\/]+$/, '');
+    return `${normRoot}/${selected}`;
+  }
+
   $effect(() => {
     appName = inspection.app_display_name;
     selectedBackend = inspection.recommended_backend;
-    selectedTargetExe = inspection.target_exe_name;
+    selectedTargetExe = toRelativeExe(inspection.target_exe_path, inspection.game_folder_path);
+    installerDiscoveredExes = [];
+    installerMessage = '';
+    launchArgs = '';
+    customEnvText = '';
   });
 
   // Combine original candidates and post-installer discoveries
   const allExeOptions = $derived(() => {
     const set = new Set<string>();
     if (selectedTargetExe) set.add(selectedTargetExe);
-    set.add(inspection.target_exe_name);
+    set.add(toRelativeExe(inspection.target_exe_path, inspection.game_folder_path));
     for (const c of inspection.exe_candidates) {
-      set.add(c);
+      set.add(toRelativeExe(c, inspection.game_folder_path));
     }
     for (const d of installerDiscoveredExes) {
       set.add(d);
@@ -139,7 +159,7 @@
     const envObj = parseEnvLines(customEnvText);
     onPack({
       appName: appName.trim() || inspection.app_display_name,
-      targetExe: selectedTargetExe || inspection.target_exe_name,
+      targetExe: selectedTargetExe || toRelativeExe(inspection.target_exe_path, inspection.game_folder_path),
       backend: selectedBackend,
       enableMsync,
       copyFiles,
@@ -564,7 +584,7 @@
   <div class="flex items-center justify-end gap-3 pt-2">
     <!-- 3-Second Dry-Run Button -->
     <button
-      onclick={() => onTestRun(inspection.target_exe_path, selectedBackend, launchArgs.trim() || undefined, parseEnvLines(customEnvText))}
+      onclick={() => onTestRun(resolveDryRunExePath(selectedTargetExe), selectedBackend, launchArgs.trim() || undefined, parseEnvLines(customEnvText))}
       disabled={isDryRunning || isPacking || inspection.is_anticheat_blocked || (inspection.is_installer && installerDiscoveredExes.length === 0)}
       class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-zinc-200 transition-all cursor-pointer"
     >
