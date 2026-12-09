@@ -74,7 +74,7 @@
 <div class="w-full flex flex-col space-y-4 pb-6 text-zinc-300">
   <!-- Header Card -->
   <div class="rounded-xl p-5 border border-white/[0.07] bg-white/[0.025] flex flex-col sm:flex-row items-center sm:items-start text-center sm:text-left gap-4">
-    <img src="/logo-swifter.png" alt="Swifter" class="w-14 h-14 object-contain shrink-0" />
+    <img src="/logo-swifter.png" alt="Swifter" width="56" height="56" class="w-14 h-14 object-contain shrink-0" />
 
     <div class="flex-1 space-y-1.5">
       <div class="flex flex-col sm:flex-row sm:items-center gap-1.5">

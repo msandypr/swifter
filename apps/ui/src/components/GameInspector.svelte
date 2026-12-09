@@ -1,5 +1,6 @@
 <script lang="ts">
   import { runInstallerInPrefix, type SwifterInspection } from '$lib/tauri-bridge';
+  import { getDxvkHudMode, parseEnvLines, setDxvkHudMode } from '$lib/env-utils';
   import {
     Activity,
     AlertTriangle,
@@ -97,36 +98,6 @@
     { value: 144, label: '150%', detail: '144 DPI' },
     { value: 192, label: '200%', detail: '192 DPI' }
   ] as const;
-
-  function parseEnvLines(text: string): Record<string, string> {
-    const result: Record<string, string> = {};
-    for (const line of text.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const eqIdx = trimmed.indexOf('=');
-      if (eqIdx > 0) {
-        const k = trimmed.slice(0, eqIdx).trim();
-        const v = trimmed.slice(eqIdx + 1).trim();
-        if (k) result[k] = v;
-      }
-    }
-    return result;
-  }
-
-  function getDxvkHudMode(envText: string): string {
-    const match = envText.match(/^\s*DXVK_HUD\s*=\s*([^\r\n]+)/m);
-    return match ? match[1].trim() : 'off';
-  }
-
-  function setDxvkHudMode(envText: string, mode: string): string {
-    const filtered = envText
-      .split('\n')
-      .filter((l) => !l.trim().startsWith('DXVK_HUD=') && l.trim().length > 0);
-    if (mode !== 'off') {
-      filtered.push(`DXVK_HUD=${mode}`);
-    }
-    return filtered.join('\n');
-  }
 
   function toRelativeExe(exePath: string, rootPath: string): string {
     const normRoot = rootPath.replace(/[\\/]+$/, '');

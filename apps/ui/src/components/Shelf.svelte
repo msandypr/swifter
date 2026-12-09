@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { envToLines, getDxvkHudMode, parseEnvLines, setDxvkHudMode } from '$lib/env-utils';
   import {
     listInstalledApps,
     launchInstalledApp,
@@ -49,42 +50,6 @@
   // Uninstall state
   let isConfirmUninstallOpen = $state(false);
   let isUninstalling = $state(false);
-
-  function parseEnvLines(text: string): Record<string, string> {
-    const result: Record<string, string> = {};
-    for (const line of text.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const eqIdx = trimmed.indexOf('=');
-      if (eqIdx > 0) {
-        const k = trimmed.slice(0, eqIdx).trim();
-        const v = trimmed.slice(eqIdx + 1).trim();
-        if (k) result[k] = v;
-      }
-    }
-    return result;
-  }
-
-  function envToLines(env: Record<string, string> | undefined): string {
-    if (!env) return '';
-    return Object.entries(env)
-      .map(([k, v]) => `${k}=${v}`)
-      .join('\n');
-  }
-
-  function getDxvkHudMode(envText: string): string {
-    const match = envText.match(/^\s*DXVK_HUD\s*=\s*([^\r\n]+)/m);
-    return match ? match[1].trim() : 'off';
-  }
-
-  function setDxvkHudMode(envText: string, mode: string): string {
-    const lines = envText.split('\n');
-    const filtered = lines.filter((l) => !l.trim().startsWith('DXVK_HUD='));
-    if (mode !== 'off') {
-      filtered.push(`DXVK_HUD=${mode}`);
-    }
-    return filtered.filter((l) => l.trim().length > 0).join('\n');
-  }
 
   async function loadApps() {
     isLoading = true;
