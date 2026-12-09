@@ -1502,50 +1502,54 @@ pub async fn remove_all_runtimes() -> Result<(), String> {
     Ok(())
 }
 
-/// 16. Opens native macOS file picker dialog to choose an .exe file or game folder
+/// 16. Opens native macOS file picker dialog on the app's main thread to choose an .exe file or game folder
 #[tauri::command]
-pub async fn pick_file_or_folder() -> Result<Option<String>, String> {
-    tokio::task::spawn_blocking(|| {
-        let script = r#"
-            ObjC.import('AppKit');
-            var app = $.NSApplication.sharedApplication;
-            app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
-            app.activateIgnoringOtherApps(true);
-            var panel = $.NSOpenPanel.openPanel;
-            panel.canChooseFiles = true;
-            panel.canChooseDirectories = true;
-            panel.allowsMultipleSelection = false;
-            panel.prompt = $("Select");
-            panel.message = $("Select Windows Executable or Game Folder");
-            var res = panel.runModal;
-            if (res == 1) {
-                panel.URLs.js[0].path.js;
-            } else {
-                "";
-            }
-        "#;
+pub async fn pick_file_or_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
 
-        let output = std::process::Command::new("osascript")
-            .arg("-l")
-            .arg("JavaScript")
-            .arg("-e")
-            .arg(script)
-            .output()
-            .map_err(|e| format!("Failed to open file picker: {e}"))?;
+        app.run_on_main_thread(move || {
+            use objc2_app_kit::{NSModalResponseOK, NSOpenPanel};
+            use objc2_foundation::{MainThreadMarker, NSString};
 
-        if !output.status.success() {
-            return Ok(None);
-        }
+            let result = (|| -> Option<String> {
+                let mtm = MainThreadMarker::new()?;
+                let panel = NSOpenPanel::openPanel(mtm);
+                panel.setCanChooseFiles(true);
+                panel.setCanChooseDirectories(true);
+                panel.setAllowsMultipleSelection(false);
+                panel.setResolvesAliases(true);
+                panel.setTreatsFilePackagesAsDirectories(false);
 
-        let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if selected.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(selected))
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+                let prompt = NSString::from_str("Select");
+                let message = NSString::from_str("Select Windows Executable or Game Folder");
+                panel.setPrompt(Some(&prompt));
+                panel.setMessage(Some(&message));
+
+                if panel.runModal() == NSModalResponseOK {
+                    panel
+                        .URL()
+                        .and_then(|url| url.path())
+                        .map(|p| p.to_string())
+                } else {
+                    None
+                }
+            })();
+
+            let _ = tx.send(result);
+        })
+        .map_err(|e| format!("Failed to open native file picker: {e}"))?;
+
+        rx.await
+            .map_err(|e| format!("File picker channel closed unexpectedly: {e}"))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("Native file picker is only supported on macOS.".to_string())
+    }
 }
 
 /// Helper to extract app name and micro-prefix directory from a .app bundle path
