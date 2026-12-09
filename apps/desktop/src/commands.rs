@@ -750,6 +750,33 @@ pub async fn install_swifter_runtime(app: tauri::AppHandle) -> Result<String, St
     .map_err(|e| format!("Task execution error: {}", e))?
 }
 
+fn emit_runtime_error(app: &tauri::AppHandle, total_mb: f64, message: &str) {
+    let _ = app.emit(
+        "runtime-download-progress",
+        RuntimeDownloadProgress {
+            stage: "error".to_string(),
+            percent: 0.0,
+            downloaded_mb: 0.0,
+            total_mb,
+            speed_mb: 0.0,
+            message: message.to_string(),
+        },
+    );
+}
+
+fn find_winemetalgl_module_dir(stage_dir: &Path) -> Option<PathBuf> {
+    for entry in walkdir::WalkDir::new(stage_dir)
+        .max_depth(4)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        if entry.file_type().is_dir() && entry.path().join("x86_64-windows").is_dir() {
+            return Some(entry.path().to_path_buf());
+        }
+    }
+    None
+}
+
 fn provision_dxvk_and_winemetalgl(
     app: &tauri::AppHandle,
     target_wine_dir: Option<&std::path::Path>,
@@ -766,7 +793,7 @@ fn provision_dxvk_and_winemetalgl(
     let _ = std::fs::remove_file(&dxvk_tar);
 
     let app_clone = app.clone();
-    let dxvk_res = runtime_downloader::download_file_with_fallback(
+    runtime_downloader::download_file_with_fallback(
         &dxvk_endpoints,
         &dxvk_tar,
         dxvk_size,
@@ -784,50 +811,66 @@ fn provision_dxvk_and_winemetalgl(
                 },
             );
         },
-    );
+    )?;
 
-    if dxvk_res.is_ok() && dxvk_tar.exists() {
-        let dxvk_stage = cache_dir.join("dxvk_stage");
-        let _ = std::fs::remove_dir_all(&dxvk_stage);
-        let _ = std::fs::create_dir_all(&dxvk_stage);
-        if Command::new("/usr/bin/tar")
-            .arg("-xzf")
-            .arg(&dxvk_tar)
-            .arg("-C")
-            .arg(&dxvk_stage)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-        {
-            let shared_runtime = prefix_mgr::get_shared_runtime_dir();
-            let sys32 = shared_runtime.join("drive_c/windows/system32");
-            let syswow = shared_runtime.join("drive_c/windows/syswow64");
-            let _ = std::fs::create_dir_all(&sys32);
-            let _ = std::fs::create_dir_all(&syswow);
+    let dxvk_stage = cache_dir.join("dxvk_stage");
+    let _ = std::fs::remove_dir_all(&dxvk_stage);
+    std::fs::create_dir_all(&dxvk_stage)
+        .map_err(|e| format!("Failed to create DXVK staging dir: {}", e))?;
 
-            for entry in walkdir::WalkDir::new(&dxvk_stage).into_iter().filter_map(|e| e.ok()) {
-                if entry.file_type().is_file()
-                    && entry.path().extension().and_then(|s| s.to_str()).map(|e| e == "dll").unwrap_or(false)
-                {
-                    let path_str = entry.path().to_string_lossy();
-                    let filename = entry.file_name();
-                    if path_str.contains("x64") {
-                        let _ = std::fs::copy(entry.path(), sys32.join(filename));
-                    } else if path_str.contains("x32") {
-                        let _ = std::fs::copy(entry.path(), syswow.join(filename));
-                    }
-                }
-            }
+    let dxvk_tar_ok = Command::new("/usr/bin/tar")
+        .arg("-xzf")
+        .arg(&dxvk_tar)
+        .arg("-C")
+        .arg(&dxvk_stage)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
 
-            let _ = Command::new("/usr/bin/xattr")
-                .arg("-dr")
-                .arg("com.apple.quarantine")
-                .arg(&shared_runtime)
-                .output();
-        }
+    if !dxvk_tar_ok {
         let _ = std::fs::remove_dir_all(&dxvk_stage);
         let _ = std::fs::remove_file(&dxvk_tar);
+        return Err("Failed to extract DXVK archive.".to_string());
     }
+
+    let shared_runtime = prefix_mgr::get_shared_runtime_dir();
+    let sys32 = shared_runtime.join("drive_c/windows/system32");
+    let syswow = shared_runtime.join("drive_c/windows/syswow64");
+    std::fs::create_dir_all(&sys32)
+        .map_err(|e| format!("Failed to create shared system32: {}", e))?;
+    std::fs::create_dir_all(&syswow)
+        .map_err(|e| format!("Failed to create shared syswow64: {}", e))?;
+
+    let mut copied_dxvk = 0usize;
+    for entry in walkdir::WalkDir::new(&dxvk_stage).into_iter().filter_map(|e| e.ok()) {
+        if entry.file_type().is_file()
+            && entry.path().extension().and_then(|s| s.to_str()).map(|e| e == "dll").unwrap_or(false)
+        {
+            let path_str = entry.path().to_string_lossy();
+            let filename = entry.file_name();
+            if path_str.contains("x64") {
+                std::fs::copy(entry.path(), sys32.join(filename))
+                    .map_err(|e| format!("Failed to install DXVK x64 DLL: {}", e))?;
+                copied_dxvk += 1;
+            } else if path_str.contains("x32") {
+                std::fs::copy(entry.path(), syswow.join(filename))
+                    .map_err(|e| format!("Failed to install DXVK x32 DLL: {}", e))?;
+                copied_dxvk += 1;
+            }
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&dxvk_stage);
+    let _ = std::fs::remove_file(&dxvk_tar);
+    if copied_dxvk == 0 {
+        return Err("DXVK archive contained no x64/x32 DLL files.".to_string());
+    }
+
+    let _ = Command::new("/usr/bin/xattr")
+        .arg("-dr")
+        .arg("com.apple.quarantine")
+        .arg(&shared_runtime)
+        .output();
 
     // 2. Download and install WineMetalGL
     let (wmgl_endpoints, wmgl_size) =
@@ -836,7 +879,7 @@ fn provision_dxvk_and_winemetalgl(
     let _ = std::fs::remove_file(&winemetalgl_tar);
 
     let app_clone2 = app.clone();
-    let wmgl_res = runtime_downloader::download_file_with_fallback(
+    runtime_downloader::download_file_with_fallback(
         &wmgl_endpoints,
         &winemetalgl_tar,
         wmgl_size,
@@ -854,74 +897,79 @@ fn provision_dxvk_and_winemetalgl(
                 },
             );
         },
-    );
+    )?;
 
-    if wmgl_res.is_ok() && winemetalgl_tar.exists() {
-        let wmgl_stage = cache_dir.join("winemetalgl_stage");
-        let _ = std::fs::remove_dir_all(&wmgl_stage);
-        let _ = std::fs::create_dir_all(&wmgl_stage);
-        if Command::new("/usr/bin/tar")
-            .arg("-xzf")
-            .arg(&winemetalgl_tar)
-            .arg("-C")
-            .arg(&wmgl_stage)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-        {
-            let shared_runtime = prefix_mgr::get_shared_runtime_dir();
-            let sys32 = shared_runtime.join("drive_c/windows/system32");
-            let syswow = shared_runtime.join("drive_c/windows/syswow64");
-            let _ = std::fs::create_dir_all(&sys32);
-            let _ = std::fs::create_dir_all(&syswow);
+    let wmgl_stage = cache_dir.join("winemetalgl_stage");
+    let _ = std::fs::remove_dir_all(&wmgl_stage);
+    std::fs::create_dir_all(&wmgl_stage)
+        .map_err(|e| format!("Failed to create WineMetalGL staging dir: {}", e))?;
 
-            if let Some(target_wine) = target_wine_dir {
-                let unix_lib = target_wine.join("lib/wine/x86_64-unix");
-                let win_lib = target_wine.join("lib/wine/x86_64-windows");
-                let win32_lib = target_wine.join("lib/wine/i386-windows");
-                let _ = std::fs::create_dir_all(&unix_lib);
-                let _ = std::fs::create_dir_all(&win_lib);
-                let _ = std::fs::create_dir_all(&win32_lib);
+    let wmgl_tar_ok = Command::new("/usr/bin/tar")
+        .arg("-xzf")
+        .arg(&winemetalgl_tar)
+        .arg("-C")
+        .arg(&wmgl_stage)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
 
-                let module_dir = wmgl_stage.join("winemetalgl-3.7.0-x86_64/module");
-                let src_unix = module_dir.join("x86_64-unix");
-                let src_win64 = module_dir.join("x86_64-windows");
-                let src_win32 = module_dir.join("i386-windows");
-
-                if src_unix.exists() {
-                    let _ = std::fs::copy(src_unix.join("libwinemetalgl.dylib"), unix_lib.join("libwinemetalgl.dylib"));
-                    let _ = std::fs::copy(src_unix.join("winemetalgl.so"), unix_lib.join("winemetalgl.so"));
-                }
-                if src_win64.exists() {
-                    let _ = std::fs::copy(src_win64.join("winemetalgl.dll"), win_lib.join("winemetalgl.dll"));
-                }
-                if src_win32.exists() {
-                    let _ = std::fs::copy(src_win32.join("winemetalgl.dll"), win32_lib.join("winemetalgl.dll"));
-                }
-            }
-
-            let module_dir = wmgl_stage.join("winemetalgl-3.7.0-x86_64/module");
-            let src_win64 = module_dir.join("x86_64-windows");
-            let src_win32 = module_dir.join("i386-windows");
-
-            if src_win64.exists() {
-                let _ = std::fs::copy(src_win64.join("opengl32.dll"), sys32.join("opengl32.dll"));
-                let _ = std::fs::copy(src_win64.join("winemetalgl.dll"), sys32.join("winemetalgl.dll"));
-            }
-            if src_win32.exists() {
-                let _ = std::fs::copy(src_win32.join("opengl32.dll"), syswow.join("opengl32.dll"));
-                let _ = std::fs::copy(src_win32.join("winemetalgl.dll"), syswow.join("winemetalgl.dll"));
-            }
-
-            let _ = Command::new("/usr/bin/xattr")
-                .arg("-dr")
-                .arg("com.apple.quarantine")
-                .arg(&shared_runtime)
-                .output();
-        }
+    if !wmgl_tar_ok {
         let _ = std::fs::remove_dir_all(&wmgl_stage);
         let _ = std::fs::remove_file(&winemetalgl_tar);
+        return Err("Failed to extract WineMetalGL archive.".to_string());
     }
+
+    let module_dir = match find_winemetalgl_module_dir(&wmgl_stage) {
+        Some(dir) => dir,
+        None => {
+            let _ = std::fs::remove_dir_all(&wmgl_stage);
+            let _ = std::fs::remove_file(&winemetalgl_tar);
+            return Err("Could not locate WineMetalGL module directory inside extracted archive.".to_string());
+        }
+    };
+
+    let src_unix = module_dir.join("x86_64-unix");
+    let src_win64 = module_dir.join("x86_64-windows");
+    let src_win32 = module_dir.join("i386-windows");
+
+    if let Some(target_wine) = target_wine_dir {
+        let unix_lib = target_wine.join("lib/wine/x86_64-unix");
+        let win_lib = target_wine.join("lib/wine/x86_64-windows");
+        let win32_lib = target_wine.join("lib/wine/i386-windows");
+        let _ = std::fs::create_dir_all(&unix_lib);
+        let _ = std::fs::create_dir_all(&win_lib);
+        let _ = std::fs::create_dir_all(&win32_lib);
+
+        if src_unix.exists() {
+            let _ = std::fs::copy(src_unix.join("libwinemetalgl.dylib"), unix_lib.join("libwinemetalgl.dylib"));
+            let _ = std::fs::copy(src_unix.join("winemetalgl.so"), unix_lib.join("winemetalgl.so"));
+        }
+        if src_win64.exists() {
+            let _ = std::fs::copy(src_win64.join("winemetalgl.dll"), win_lib.join("winemetalgl.dll"));
+        }
+        if src_win32.exists() {
+            let _ = std::fs::copy(src_win32.join("winemetalgl.dll"), win32_lib.join("winemetalgl.dll"));
+        }
+    }
+
+    if src_win64.exists() {
+        std::fs::copy(src_win64.join("opengl32.dll"), sys32.join("opengl32.dll"))
+            .map_err(|e| format!("Failed to install WineMetalGL opengl32.dll: {}", e))?;
+        let _ = std::fs::copy(src_win64.join("winemetalgl.dll"), sys32.join("winemetalgl.dll"));
+    }
+    if src_win32.exists() {
+        let _ = std::fs::copy(src_win32.join("opengl32.dll"), syswow.join("opengl32.dll"));
+        let _ = std::fs::copy(src_win32.join("winemetalgl.dll"), syswow.join("winemetalgl.dll"));
+    }
+
+    let _ = Command::new("/usr/bin/xattr")
+        .arg("-dr")
+        .arg("com.apple.quarantine")
+        .arg(&shared_runtime)
+        .output();
+
+    let _ = std::fs::remove_dir_all(&wmgl_stage);
+    let _ = std::fs::remove_file(&winemetalgl_tar);
     Ok(())
 }
 
@@ -937,7 +985,10 @@ pub async fn install_graphics_engines(app: tauri::AppHandle) -> Result<String, S
             None
         };
 
-        provision_dxvk_and_winemetalgl(&app, wine_opt)?;
+        if let Err(e) = provision_dxvk_and_winemetalgl(&app, wine_opt) {
+            emit_runtime_error(&app, 17.7, &e);
+            return Err(e);
+        }
 
         let msg = "DXVK and WineMetalGL graphics engines installed successfully.".to_string();
         let _ = app.emit("runtime-download-progress", RuntimeDownloadProgress {
@@ -973,8 +1024,9 @@ pub async fn install_vcredist(app: tauri::AppHandle) -> Result<String, String> {
 
         let (vc_endpoints, vc_size) =
             runtime_downloader::resolve_asset_endpoints(&VCREDIST_SPEC, SWIFTER_USER_AGENT);
+        let total_mb = vc_size as f64 / (1024.0 * 1024.0);
         let app_clone = app.clone();
-        runtime_downloader::download_file_with_fallback(
+        if let Err(e) = runtime_downloader::download_file_with_fallback(
             &vc_endpoints,
             &vcredist_dest,
             vc_size,
@@ -992,18 +1044,21 @@ pub async fn install_vcredist(app: tauri::AppHandle) -> Result<String, String> {
                     },
                 );
             },
-        )?;
+        ) {
+            emit_runtime_error(&app, total_mb, &e);
+            return Err(e);
+        }
 
         let _ = app.emit("runtime-download-progress", RuntimeDownloadProgress {
             stage: "configuring".to_string(),
             percent: 60.0,
-            downloaded_mb: vc_size as f64 / (1024.0 * 1024.0),
-            total_mb: vc_size as f64 / (1024.0 * 1024.0),
+            downloaded_mb: total_mb,
+            total_mb,
             speed_mb: 0.0,
             message: "Running VC++ installer silently inside shared runtime...".to_string(),
         });
 
-        let _ = Command::new(&wine_bin)
+        let status = Command::new(&wine_bin)
             .arg(&vcredist_dest)
             .arg("/install")
             .arg("/quiet")
@@ -1011,7 +1066,12 @@ pub async fn install_vcredist(app: tauri::AppHandle) -> Result<String, String> {
             .env("WINEPREFIX", &shared_runtime)
             .env("WINEARCH", "win64")
             .env("WINEDEBUG", "-all")
-            .status();
+            .status()
+            .map_err(|e| {
+                let msg = format!("Failed to execute Visual C++ installer: {}", e);
+                emit_runtime_error(&app, total_mb, &msg);
+                msg
+            })?;
 
         let _ = std::fs::remove_file(&vcredist_dest);
 
@@ -1019,6 +1079,12 @@ pub async fn install_vcredist(app: tauri::AppHandle) -> Result<String, String> {
         let _ = prefix_mgr::sync_macos_fonts_to_shared_prefix();
 
         let sys32_dll = shared_runtime.join("drive_c/windows/system32/vcruntime140.dll");
+        if !status.success() && !sys32_dll.exists() {
+            let msg = format!("Visual C++ installer exited with code {:?}.", status.code());
+            emit_runtime_error(&app, total_mb, &msg);
+            return Err(msg);
+        }
+
         let msg = if sys32_dll.exists() {
             "Visual C++ 2015-2022 Redistributable installed and verified in shared runtime.".to_string()
         } else {
@@ -1028,8 +1094,8 @@ pub async fn install_vcredist(app: tauri::AppHandle) -> Result<String, String> {
         let _ = app.emit("runtime-download-progress", RuntimeDownloadProgress {
             stage: "completed".to_string(),
             percent: 100.0,
-            downloaded_mb: 24.2,
-            total_mb: 24.2,
+            downloaded_mb: total_mb,
+            total_mb,
             speed_mb: 0.0,
             message: msg.clone(),
         });

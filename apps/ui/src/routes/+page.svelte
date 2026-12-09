@@ -58,6 +58,7 @@
   let runtimeInstallSuccess = $state(false);
   let runtimeInstallMsg = $state('');
   let runtimeProgress = $state<RuntimeDownloadProgress | null>(null);
+  let runtimeTaskKind = $state<'wine' | 'engines' | 'vcredist'>('wine');
 
   // User confirmation dialog states
   let isConfirmInstallOpen = $state(false);
@@ -155,6 +156,7 @@
 
   async function confirmAndStartInstall() {
     isConfirmInstallOpen = false;
+    runtimeTaskKind = 'wine';
     isInstallingRuntime = true;
     isRuntimeModalOpen = true;
     runtimeInstallSuccess = false;
@@ -182,6 +184,7 @@
   }
 
   async function handleInstallEngines() {
+    runtimeTaskKind = 'engines';
     isInstallingRuntime = true;
     isRuntimeModalOpen = true;
     runtimeInstallSuccess = false;
@@ -209,6 +212,7 @@
   }
 
   async function handleInstallVcRedist() {
+    runtimeTaskKind = 'vcredist';
     isInstallingRuntime = true;
     isRuntimeModalOpen = true;
     runtimeInstallSuccess = false;
@@ -681,24 +685,24 @@
             <div>
               <h3 class="text-sm font-semibold text-zinc-100">
                 {isInstallingRuntime
-                  ? (runtimeProgress?.total_mb === 17.7
+                  ? (runtimeTaskKind === 'engines'
                       ? 'Installing Graphics Engines'
-                      : runtimeProgress?.total_mb === 24.2
+                      : runtimeTaskKind === 'vcredist'
                       ? 'Installing Visual C++ Redistributable'
                       : 'Installing Wine Translation Runtime')
                   : runtimeInstallSuccess
-                  ? (runtimeProgress?.total_mb === 17.7
+                  ? (runtimeTaskKind === 'engines'
                       ? 'Graphics Engines Ready'
-                      : runtimeProgress?.total_mb === 24.2
+                      : runtimeTaskKind === 'vcredist'
                       ? 'Visual C++ Runtime Ready'
                       : 'Wine Runtime Ready')
                   : 'Installation Notice'}
               </h3>
               <p class="text-xs text-zinc-400">
                 {isInstallingRuntime
-                  ? (runtimeProgress?.total_mb === 17.7
+                  ? (runtimeTaskKind === 'engines'
                       ? 'Downloading and configuring DXVK & WineMetalGL (~17.7 MB).'
-                      : runtimeProgress?.total_mb === 24.2
+                      : runtimeTaskKind === 'vcredist'
                       ? 'Downloading and configuring Visual C++ 2015-2022 (~24 MB).'
                       : 'Downloading and extracting portable package (~182 MB).')
                   : runtimeInstallSuccess
@@ -795,7 +799,11 @@
           </div>
           <div class="flex items-center gap-2">
             <button
-              onclick={confirmAndStartInstall}
+              onclick={() => {
+                if (runtimeTaskKind === 'engines') return handleInstallEngines();
+                if (runtimeTaskKind === 'vcredist') return handleInstallVcRedist();
+                return confirmAndStartInstall();
+              }}
               class="flex-1 py-2.5 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold transition-all shadow-sm cursor-pointer"
             >
               Retry Download
