@@ -299,19 +299,10 @@
     packedAppName = options.appName;
 
     try {
-      currentProgressStep = 1;
-      await new Promise((r) => setTimeout(r, 400));
-
       currentProgressStep = 2;
-      await new Promise((r) => setTimeout(r, 400));
-
-      currentProgressStep = 3;
-      await new Promise((r) => setTimeout(r, 300));
-
-      currentProgressStep = 4;
       const bundle = await packToApp({
         game_folder_path: inspection.game_folder_path,
-        target_exe_name: options.targetExe || inspection.target_exe_name,
+        target_exe_name: options.targetExe || inspection.target_exe_path,
         app_name: options.appName,
         backend_choice: options.backend,
         enable_msync: options.enableMsync,
@@ -322,6 +313,7 @@
         dpi: options.dpi,
       });
 
+      currentProgressStep = 4;
       createdBundlePath = bundle;
       isProgressComplete = true;
     } catch (err: unknown) {

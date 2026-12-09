@@ -1762,4 +1762,23 @@ mod tests {
             assert!(!result, "D3DMetal must always be false on non-Apple-Silicon platforms");
         }
     }
+
+    #[test]
+    fn test_rank_installed_executables_filters_and_scores() {
+        let candidates = vec![
+            "drive_c/Program Files/MyGame/unins000.exe".to_string(),
+            "drive_c/users/Public/helper.exe".to_string(),
+            "drive_c/Program Files/MyGame/MyGame.exe".to_string(),
+            "drive_c/windows/system32/notepad.exe".to_string(),
+        ];
+
+        let ranked = rank_installed_executables(candidates, "my-game");
+        assert_eq!(
+            ranked,
+            vec![
+                "drive_c/Program Files/MyGame/MyGame.exe".to_string(),
+                "drive_c/users/Public/helper.exe".to_string(),
+            ]
+        );
+    }
 }

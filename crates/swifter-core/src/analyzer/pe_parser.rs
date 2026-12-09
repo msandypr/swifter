@@ -144,3 +144,42 @@ pub fn check_anticheat_guard(game_folder: &Path) -> Option<String> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn test_parse_pe_binary_rejects_invalid_and_small_files() {
+        let temp_dir = std::env::temp_dir().join("swifter_pe_parser_test");
+        let _ = fs::remove_dir_all(&temp_dir);
+        fs::create_dir_all(&temp_dir).unwrap();
+
+        let tiny = temp_dir.join("tiny.exe");
+        fs::write(&tiny, b"MZ").unwrap();
+        assert!(parse_pe_binary(&tiny).is_err());
+
+        let bad_pe = temp_dir.join("invalid.exe");
+        fs::write(&bad_pe, vec![0x41u8; 128]).unwrap();
+        let bad_err = parse_pe_binary(&bad_pe).unwrap_err();
+        assert!(bad_err.contains("Invalid or corrupted PE"));
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_check_anticheat_guard_detects_known_drivers() {
+        let temp_dir = std::env::temp_dir().join("swifter_anticheat_test");
+        let _ = fs::remove_dir_all(&temp_dir);
+        fs::create_dir_all(temp_dir.join("EasyAntiCheat")).unwrap();
+        assert!(check_anticheat_guard(&temp_dir).is_none());
+
+        fs::write(temp_dir.join("EasyAntiCheat/EasyAntiCheat_x64.sys"), b"drv").unwrap();
+        let detected = check_anticheat_guard(&temp_dir);
+        assert!(detected.is_some());
+        assert!(detected.unwrap().contains("Easy Anti-Cheat"));
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+}

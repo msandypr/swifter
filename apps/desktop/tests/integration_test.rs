@@ -84,6 +84,7 @@ fn test_end_to_end_game_packaging_pipeline() {
     assert!(prefix.join("dosdevices/c:").exists(), "dosdevices/c: symlink missing");
     assert!(prefix.join("user.reg").exists(), "user.reg missing");
 
-    // Cleanup test artifacts
+    // Cleanup test artifacts (both temporary game dir and isolated micro-prefix)
+    let _ = fs::remove_dir_all(&prefix);
     let _ = fs::remove_dir_all(&temp_root);
 }
