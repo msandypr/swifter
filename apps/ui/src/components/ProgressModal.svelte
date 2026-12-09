@@ -118,7 +118,7 @@
           </div>
 
           <!-- Details Row -->
-          <div class="flex items-center justify-between text-[11px] text-zinc-500 pt-0.5">
+          <div class="flex items-center justify-between text-[11px] text-zinc-400 pt-0.5">
             <span class="font-mono truncate">
               {activeStage.desc}
             </span>

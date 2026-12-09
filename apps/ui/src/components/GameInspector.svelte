@@ -258,7 +258,7 @@
           <span class="text-[10px] text-zinc-400 font-mono mt-1">.icns</span>
         </div>
       {:else}
-        <Gamepad2 class="w-10 h-10 text-zinc-500" />
+        <Gamepad2 class="w-10 h-10 text-zinc-400" />
       {/if}
       <div class="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-zinc-200 flex items-center justify-center shadow">
         <Check class="w-3.5 h-3.5 text-zinc-900" />
@@ -311,7 +311,7 @@
       </div>
 
       <div class="text-xs text-zinc-400 space-y-1">
-        <span class="font-semibold text-zinc-500">Root Folder:</span>
+        <span class="font-semibold text-zinc-400">Root Folder:</span>
         <div class="font-mono text-zinc-300 truncate text-[11px]" title={inspection.game_folder_path}>
           {inspection.game_folder_path}
         </div>
@@ -448,7 +448,7 @@
           class="py-2.5 px-3 rounded-xl border text-center transition-all cursor-pointer {dpi === 96 ? 'border-zinc-300 bg-zinc-800 text-zinc-100 shadow-sm' : 'border-zinc-800 hover:border-zinc-700 bg-zinc-900/30 text-zinc-400'}"
         >
           <div class="font-semibold text-xs">100%</div>
-          <div class="text-[10px] text-zinc-500 font-mono">96 DPI (Default)</div>
+          <div class="text-[10px] text-zinc-400 font-mono">96 DPI (Default)</div>
         </button>
 
         <button
@@ -457,7 +457,7 @@
           class="py-2.5 px-3 rounded-xl border text-center transition-all cursor-pointer {dpi === 120 ? 'border-zinc-300 bg-zinc-800 text-zinc-100 shadow-sm' : 'border-zinc-800 hover:border-zinc-700 bg-zinc-900/30 text-zinc-400'}"
         >
           <div class="font-semibold text-xs">125%</div>
-          <div class="text-[10px] text-zinc-500 font-mono">120 DPI</div>
+          <div class="text-[10px] text-zinc-400 font-mono">120 DPI</div>
         </button>
 
         <button
@@ -466,7 +466,7 @@
           class="py-2.5 px-3 rounded-xl border text-center transition-all cursor-pointer {dpi === 144 ? 'border-zinc-300 bg-zinc-800 text-zinc-100 shadow-sm' : 'border-zinc-800 hover:border-zinc-700 bg-zinc-900/30 text-zinc-400'}"
         >
           <div class="font-semibold text-xs">150%</div>
-          <div class="text-[10px] text-zinc-500 font-mono">144 DPI (Retina)</div>
+          <div class="text-[10px] text-zinc-400 font-mono">144 DPI (Retina)</div>
         </button>
 
         <button
@@ -475,7 +475,7 @@
           class="py-2.5 px-3 rounded-xl border text-center transition-all cursor-pointer {dpi === 192 ? 'border-zinc-300 bg-zinc-800 text-zinc-100 shadow-sm' : 'border-zinc-800 hover:border-zinc-700 bg-zinc-900/30 text-zinc-400'}"
         >
           <div class="font-semibold text-xs">200%</div>
-          <div class="text-[10px] text-zinc-500 font-mono">192 DPI (Large)</div>
+          <div class="text-[10px] text-zinc-400 font-mono">192 DPI (Large)</div>
         </button>
       </div>
     </div>
@@ -505,7 +505,7 @@
           class="w-full px-4 py-2 rounded-xl glass-input text-xs font-mono border border-zinc-800 bg-zinc-950/60 text-zinc-100"
           placeholder="e.g. -novid -windowed -force-d3d11"
         />
-        <p class="text-[11px] text-zinc-500 mt-1">
+        <p class="text-[11px] text-zinc-400 mt-1">
           Flags passed directly to the binary at launch.
         </p>
       </div>
@@ -572,7 +572,7 @@
             class="w-full p-3 rounded-xl glass-input text-xs font-mono border border-zinc-800 bg-zinc-950/60 text-zinc-100 resize-y"
             placeholder="DXVK_HUD=fps&#10;MVK_CONFIG_LOG_LEVEL=1"
           ></textarea>
-          <p class="text-[11px] text-zinc-500 mt-1">
+          <p class="text-[11px] text-zinc-400 mt-1">
             Format: KEY=VALUE (one per line). Useful for DXVK HUD or graphics debugging.
           </p>
         {/if}
@@ -592,7 +592,7 @@
         <div class="w-3.5 h-3.5 border-2 border-zinc-300 border-t-transparent rounded-full animate-spin"></div>
         <span>Testing...</span>
       {:else if inspection.is_installer && installerDiscoveredExes.length === 0}
-        <Lock class="w-3.5 h-3.5 text-zinc-500" />
+        <Lock class="w-3.5 h-3.5 text-zinc-400" />
         <span>Install First</span>
       {:else}
         <Terminal class="w-3.5 h-3.5 text-zinc-400" />

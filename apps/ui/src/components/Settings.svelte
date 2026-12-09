@@ -140,7 +140,7 @@
                 <Download class="w-3.5 h-3.5" />
                 Install Runtime (~182 MB)
               </button>
-              <span class="text-xs text-zinc-500">or</span>
+              <span class="text-xs text-zinc-400">or</span>
               <code class="px-2 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] text-zinc-300 font-mono select-all">
                 brew install --cask wine-stable
               </code>
@@ -171,7 +171,7 @@
             <Layers class="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             <div>
               <span class="text-zinc-200 font-medium">DXVK</span>
-              <span class="text-zinc-500 text-[11px] font-mono ml-1.5">DirectX 9–11 via Vulkan</span>
+              <span class="text-zinc-400 text-[11px] font-mono ml-1.5">DirectX 9–11 via Vulkan</span>
             </div>
           </div>
           {#if runtimeStatus?.has_dxvk}
@@ -191,7 +191,7 @@
             <ShieldCheck class="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             <div>
               <span class="text-zinc-200 font-medium">Apple D3DMetal</span>
-              <span class="text-zinc-500 text-[11px] font-mono ml-1.5">DirectX 11/12 (GPTK)</span>
+              <span class="text-zinc-400 text-[11px] font-mono ml-1.5">DirectX 11/12 (GPTK)</span>
             </div>
           </div>
           {#if runtimeStatus?.has_d3dmetal}
@@ -211,7 +211,7 @@
             <Database class="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             <div>
               <span class="text-zinc-200 font-medium">WineMetalGL</span>
-              <span class="text-zinc-500 text-[11px] font-mono ml-1.5">OpenGL 1.0–4.6 via Metal</span>
+              <span class="text-zinc-400 text-[11px] font-mono ml-1.5">OpenGL 1.0–4.6 via Metal</span>
             </div>
           </div>
           {#if runtimeStatus?.has_winemetalgl}
@@ -240,7 +240,7 @@
             <ShieldCheck class="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             <div class="min-w-0">
               <span class="text-zinc-200 font-medium">MS Visual C++ 2015–2022</span>
-              <span class="text-zinc-500 text-[11px] font-mono ml-1.5">vcruntime140</span>
+              <span class="text-zinc-400 text-[11px] font-mono ml-1.5">vcruntime140</span>
             </div>
           </div>
           {#if runtimeStatus?.has_vcredist}
@@ -265,7 +265,7 @@
             <Database class="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             <div class="min-w-0">
               <span class="text-zinc-200 font-medium">Windows Core Fonts</span>
-              <span class="text-zinc-500 text-[11px] font-mono ml-1.5">Arial, Tahoma, Verdana</span>
+              <span class="text-zinc-400 text-[11px] font-mono ml-1.5">Arial, Tahoma, Verdana</span>
             </div>
           </div>
           {#if runtimeStatus?.has_core_fonts}
@@ -296,7 +296,7 @@
         <div class="flex items-center justify-between px-4 py-3 gap-3">
           <div class="min-w-0 space-y-0.5">
             <span class="text-zinc-200 font-medium block">Shared Virtual Drive C:</span>
-            <p class="text-[11px] text-zinc-500 truncate">Program Files, system32, and shared Windows runtime files</p>
+            <p class="text-[11px] text-zinc-400 truncate">Program Files, system32, and shared Windows runtime files</p>
           </div>
           <button
             onclick={openSharedDriveC}
@@ -310,7 +310,7 @@
         <div class="flex items-center justify-between px-4 py-3 gap-3">
           <div class="min-w-0 space-y-0.5">
             <span class="text-zinc-200 font-medium block">AppData & Micro-Prefixes</span>
-            <p class="text-[11px] text-zinc-500 truncate">Isolated application data, user saves, and registry hives</p>
+            <p class="text-[11px] text-zinc-400 truncate">Isolated application data, user saves, and registry hives</p>
           </div>
           <button
             onclick={openPrefixesDir}
@@ -324,7 +324,7 @@
         <div class="flex items-center justify-between px-4 py-3 gap-3">
           <div class="min-w-0 space-y-0.5">
             <div class="text-zinc-200 font-medium">Clean Runtimes & Cache</div>
-            <p class="text-[11px] text-zinc-500 truncate">Remove downloaded runtimes and shared caches to free disk space</p>
+            <p class="text-[11px] text-zinc-400 truncate">Remove downloaded runtimes and shared caches to free disk space</p>
           </div>
           <button
             onclick={() => (isConfirmRemoveAllOpen = true)}

@@ -30,7 +30,7 @@
     <ol class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.07]">
       {#each steps as step}
         {@const StepIcon = step.icon}
-        <li class="px-4 py-3.5 space-y-1.5">
+        <li class="px-4 py-3 space-y-1">
           <div class="flex items-center gap-2">
             <StepIcon class="w-3.5 h-3.5 text-zinc-300 shrink-0" aria-hidden="true" />
             <span class="text-xs font-semibold text-zinc-100">{step.title}</span>

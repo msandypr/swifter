@@ -88,7 +88,7 @@
     ondragleave={handleDragLeave}
     ondrop={handleDrop}
     disabled={isAnalyzing || isPicking}
-    class="w-full min-h-[172px] rounded-xl border border-dashed px-6 py-5 flex flex-col items-center justify-center text-center transition-colors duration-150 disabled:opacity-60
+    class="w-full min-h-[148px] rounded-xl border border-dashed px-6 py-4 flex flex-col items-center justify-center text-center transition-colors duration-150 disabled:opacity-60
       {isDragging
         ? 'border-zinc-300 bg-white/[0.06]'
         : 'border-white/[0.15] hover:border-white/[0.28] bg-[#121214] hover:bg-[#141417] active:bg-[#17171b]'}"

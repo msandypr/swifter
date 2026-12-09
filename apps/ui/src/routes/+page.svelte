@@ -23,6 +23,7 @@
   import Shelf from '../components/Shelf.svelte';
   import SettingsView from '../components/Settings.svelte';
   import Guide from '../components/Guide.svelte';
+  import QuickTools from '../components/QuickTools.svelte';
   import About from '../components/About.svelte';
   import { APP_VERSION } from '$lib/version';
   import {
@@ -511,7 +512,7 @@
     <main class="flex-1 min-h-0 overflow-y-auto px-6 py-4">
       {#if activeTab === 'packer'}
         {#if !inspection}
-          <div class="w-full max-w-4xl mx-auto flex flex-col space-y-3.5">
+          <div class="w-full max-w-4xl mx-auto flex flex-col space-y-3">
             {#if runtimeState === 'missing'}
               <div class="rounded-xl px-4 py-2.5 bg-[#18181b] border border-rose-500/35 flex flex-wrap items-center justify-between gap-3">
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -523,7 +524,7 @@
                 <button
                   type="button"
                   onclick={() => (activeTab = 'settings')}
-                  class="min-h-[44px] px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white active:bg-zinc-200 text-zinc-950 text-xs font-semibold transition-colors shrink-0"
+                  class="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-white active:bg-zinc-200 text-zinc-950 text-xs font-semibold transition-colors shrink-0"
                 >
                   Open Settings
                 </button>
@@ -532,6 +533,7 @@
 
             <Dropzone onSelectPath={handleInspectPath} {isAnalyzing} />
             <Guide />
+            <QuickTools runtimeInstalled={runtimeStatus?.is_installed ?? false} />
           </div>
         {:else}
           <div class="w-full max-w-4xl mx-auto">
@@ -588,15 +590,15 @@
 
         <div class="p-3.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs space-y-2 text-zinc-300">
           <div class="flex justify-between text-[11px]">
-            <span class="text-zinc-500">Download Size:</span>
+            <span class="text-zinc-400">Download Size:</span>
             <span class="font-mono text-zinc-200">~182.1 MB</span>
           </div>
           <div class="flex justify-between text-[11px]">
-            <span class="text-zinc-500">Install Location:</span>
+            <span class="text-zinc-400">Install Location:</span>
             <span class="font-mono text-zinc-300 truncate max-w-[200px]" title="~/Library/Application Support/Swifter/runtimes/wine">~/Library/Application Support/Swifter/...</span>
           </div>
           <div class="flex justify-between text-[11px]">
-            <span class="text-zinc-500">License:</span>
+            <span class="text-zinc-400">License:</span>
             <span class="text-zinc-300">LGPL v2.1+ (Open Source)</span>
           </div>
         </div>
@@ -742,7 +744,7 @@
             </div>
 
             <!-- Details Row: Speed & Status Message -->
-            <div class="flex items-center justify-between text-[11px] text-zinc-500 pt-1">
+            <div class="flex items-center justify-between text-[11px] text-zinc-400 pt-1">
               <span class="font-mono truncate pr-2">
                 {runtimeProgress?.message || 'Initiating network connection...'}
               </span>
@@ -758,7 +760,7 @@
             <div class="font-mono text-[11px] text-zinc-300 bg-zinc-950 px-2 py-1 rounded border border-zinc-800/80 select-all">
               brew install --cask wine-stable
             </div>
-            <p class="text-[10px] text-zinc-500">If you run this in your terminal, Swifter will immediately detect it.</p>
+            <p class="text-[10px] text-zinc-400">If you run this in your terminal, Swifter will immediately detect it.</p>
           </div>
         {:else if runtimeInstallSuccess}
           <!-- Success State -->
@@ -886,7 +888,7 @@
         <div class="space-y-2">
           <button
             onclick={() => (isShowTerminalLogs = !isShowTerminalLogs)}
-            class="inline-flex items-center gap-1.5 text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
+            class="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 hover:text-zinc-300 transition-colors cursor-pointer"
           >
             {#if isShowTerminalLogs}
               <ChevronUp class="w-3.5 h-3.5" />

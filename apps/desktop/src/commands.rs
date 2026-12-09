@@ -1542,8 +1542,12 @@ pub async fn pick_file_or_folder(app: tauri::AppHandle) -> Result<Option<String>
     }
 }
 
-/// Helper to extract app name and micro-prefix directory from a .app bundle path
+/// Helper to extract app name and micro-prefix directory from a .app bundle path (or "__shared__" for wine-shared)
 pub fn get_prefix_dir_for_bundle(bundle_path: &str) -> (String, PathBuf) {
+    if bundle_path == "__shared__" {
+        return ("Shared Runtime".to_string(), prefix_mgr::get_shared_runtime_dir());
+    }
+
     let bundle = Path::new(bundle_path);
     let config_path = bundle.join("Contents/Resources/swifter.config.json");
     let mut slug = bundle
@@ -1578,7 +1582,9 @@ pub async fn launch_wine_tool(bundle_path: String, tool: String) -> Result<(), S
     let (app_name, prefix_dir) = get_prefix_dir_for_bundle(&bundle_path);
 
     if !prefix_dir.exists() {
-        if let Some(slug) = prefix_dir.file_name().and_then(|s| s.to_str()) {
+        if bundle_path == "__shared__" {
+            let _ = std::fs::create_dir_all(&prefix_dir);
+        } else if let Some(slug) = prefix_dir.file_name().and_then(|s| s.to_str()) {
             let _ = prefix_mgr::ensure_micro_prefix(slug);
         }
     }
@@ -1652,7 +1658,9 @@ pub async fn open_prefix_terminal(bundle_path: String) -> Result<(), String> {
     let (app_name, prefix_dir) = get_prefix_dir_for_bundle(&bundle_path);
 
     if !prefix_dir.exists() {
-        if let Some(slug) = prefix_dir.file_name().and_then(|s| s.to_str()) {
+        if bundle_path == "__shared__" {
+            let _ = std::fs::create_dir_all(&prefix_dir);
+        } else if let Some(slug) = prefix_dir.file_name().and_then(|s| s.to_str()) {
             let _ = prefix_mgr::ensure_micro_prefix(slug);
         }
     }
