@@ -22,17 +22,6 @@ pub fn get_prefix_dir(app_slug: &str) -> PathBuf {
     get_swifter_support_dir().join("prefixes").join(app_slug)
 }
 
-/// Returns the isolated user AppData directory for save games:
-/// ~/Library/Application Support/Swifter/prefixes/<app-slug>/drive_c/users/<username>/AppData
-pub fn get_save_data_dir(app_slug: &str) -> PathBuf {
-    let username = whoami_user();
-    get_prefix_dir(app_slug)
-        .join("drive_c")
-        .join("users")
-        .join(&username)
-        .join("AppData")
-}
-
 fn whoami_user() -> String {
     std::env::var("USER").unwrap_or_else(|_| "user".to_string())
 }

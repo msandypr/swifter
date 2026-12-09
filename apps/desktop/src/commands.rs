@@ -7,7 +7,7 @@ use swifter_core::engine::bundle_builder::{self, BuildAppOptions};
 use swifter_core::engine::launcher_shim;
 use swifter_core::engine::prefix_mgr;
 use swifter_core::engine::runtime_downloader::{
-    self, DXVK_SPEC, VCREDIST_SPEC, WINEMETALGL_SPEC, WINE_RUNTIME_SPEC,
+    self, DownloadProgress, DXVK_SPEC, VCREDIST_SPEC, WINEMETALGL_SPEC, WINE_RUNTIME_SPEC,
 };
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct InstalledAppInfo {
@@ -38,15 +38,6 @@ pub struct RuntimeStatus {
 
 const SWIFTER_USER_AGENT: &str =
     concat!("Swifter/", env!("CARGO_PKG_VERSION"), " (+https://github.com/msandypr/swifter)");
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct RuntimeDownloadProgress {
-    pub stage: String,
-    pub percent: f64,
-    pub downloaded_mb: f64,
-    pub total_mb: f64,
-    pub speed_mb: f64,
-    pub message: String,
-}
 
 
 
@@ -320,34 +311,6 @@ pub async fn dry_run_check(
     }
 }
 
-/// 4. Opens the user AppData / Save Game folder in macOS Finder
-#[tauri::command]
-pub async fn reveal_save_folder(app_slug: String) -> Result<(), String> {
-    let save_dir = prefix_mgr::get_save_data_dir(&app_slug);
-    let _ = std::fs::create_dir_all(&save_dir);
-
-    Command::new("open")
-        .arg(&save_dir)
-        .spawn()
-        .map_err(|e| format!("Failed to open folder in Finder: {}", e))?;
-
-    Ok(())
-}
-
-/// 5. Opens the virtual Drive C: directory in macOS Finder
-#[tauri::command]
-pub async fn reveal_drive_c(app_slug: String) -> Result<(), String> {
-    let drive_c = prefix_mgr::get_prefix_dir(&app_slug).join("drive_c");
-    let _ = std::fs::create_dir_all(&drive_c);
-
-    Command::new("open")
-        .arg(&drive_c)
-        .spawn()
-        .map_err(|e| format!("Failed to open drive_c in Finder: {}", e))?;
-
-    Ok(())
-}
-
 /// Opens the shared Virtual Drive C: in Finder
 #[tauri::command]
 pub async fn open_shared_drive_c() -> Result<(), String> {
@@ -596,35 +559,15 @@ pub async fn install_swifter_runtime(app: tauri::AppHandle) -> Result<String, St
             dynamic_size,
             SWIFTER_USER_AGENT,
             move |prog| {
-                let _ = app_clone.emit(
-                    "runtime-download-progress",
-                    RuntimeDownloadProgress {
-                        stage: prog.stage,
-                        percent: prog.percent,
-                        downloaded_mb: prog.downloaded_mb,
-                        total_mb: prog.total_mb,
-                        speed_mb: prog.speed_mb,
-                        message: prog.message,
-                    },
-                );
+                let _ = app_clone.emit("runtime-download-progress", prog);
             },
         ) {
-            let _ = app.emit(
-                "runtime-download-progress",
-                RuntimeDownloadProgress {
-                    stage: "error".to_string(),
-                    percent: 0.0,
-                    downloaded_mb: 0.0,
-                    total_mb,
-                    speed_mb: 0.0,
-                    message: e.clone(),
-                },
-            );
+            emit_runtime_error(&app, total_mb, &e);
             return Err(e);
         }
 
         // Stage 2: Extracting
-        let _ = app.emit("runtime-download-progress", RuntimeDownloadProgress {
+        let _ = app.emit("runtime-download-progress", DownloadProgress {
             stage: "extracting".to_string(),
             percent: 100.0,
             downloaded_mb: total_mb,
@@ -647,19 +590,12 @@ pub async fn install_swifter_runtime(app: tauri::AppHandle) -> Result<String, St
 
         if !tar_status.success() {
             let err_msg = "Failed to unpack Wine runtime archive.".to_string();
-            let _ = app.emit("runtime-download-progress", RuntimeDownloadProgress {
-                stage: "error".to_string(),
-                percent: 0.0,
-                downloaded_mb: total_mb,
-                total_mb,
-                speed_mb: 0.0,
-                message: err_msg.clone(),
-            });
+            emit_runtime_error(&app, total_mb, &err_msg);
             return Err(err_msg);
         }
 
         // Stage 3: Configuring
-        let _ = app.emit("runtime-download-progress", RuntimeDownloadProgress {
+        let _ = app.emit("runtime-download-progress", DownloadProgress {
             stage: "configuring".to_string(),
             percent: 100.0,
             downloaded_mb: total_mb,
@@ -694,14 +630,7 @@ pub async fn install_swifter_runtime(app: tauri::AppHandle) -> Result<String, St
 
         if !copy_status.success() {
             let err_msg = "Failed to move wine runtime into Swifter Application Support folder.".to_string();
-            let _ = app.emit("runtime-download-progress", RuntimeDownloadProgress {
-                stage: "error".to_string(),
-                percent: 0.0,
-                downloaded_mb: total_mb,
-                total_mb,
-                speed_mb: 0.0,
-                message: err_msg.clone(),
-            });
+            emit_runtime_error(&app, total_mb, &err_msg);
             return Err(err_msg);
         }
 
@@ -735,7 +664,7 @@ pub async fn install_swifter_runtime(app: tauri::AppHandle) -> Result<String, St
         provision_dxvk_and_winemetalgl(&app, Some(&target_wine_dir))?;
         // Stage 5: Completed
         let success_msg = format!("Wine runtime, DXVK, and WineMetalGL installed and verified at {}", target_wine_dir.display());
-        let _ = app.emit("runtime-download-progress", RuntimeDownloadProgress {
+        let _ = app.emit("runtime-download-progress", DownloadProgress {
             stage: "completed".to_string(),
             percent: 100.0,
             downloaded_mb: total_mb,
@@ -753,7 +682,7 @@ pub async fn install_swifter_runtime(app: tauri::AppHandle) -> Result<String, St
 fn emit_runtime_error(app: &tauri::AppHandle, total_mb: f64, message: &str) {
     let _ = app.emit(
         "runtime-download-progress",
-        RuntimeDownloadProgress {
+        DownloadProgress {
             stage: "error".to_string(),
             percent: 0.0,
             downloaded_mb: 0.0,
@@ -801,7 +730,7 @@ fn provision_dxvk_and_winemetalgl(
         move |prog| {
             let _ = app_clone.emit(
                 "runtime-download-progress",
-                RuntimeDownloadProgress {
+                DownloadProgress {
                     stage: "configuring".to_string(),
                     percent: 10.0 + (prog.percent * 0.35),
                     downloaded_mb: prog.downloaded_mb,
@@ -887,7 +816,7 @@ fn provision_dxvk_and_winemetalgl(
         move |prog| {
             let _ = app_clone2.emit(
                 "runtime-download-progress",
-                RuntimeDownloadProgress {
+                DownloadProgress {
                     stage: "configuring".to_string(),
                     percent: 50.0 + (prog.percent * 0.35),
                     downloaded_mb: prog.downloaded_mb,
@@ -991,7 +920,7 @@ pub async fn install_graphics_engines(app: tauri::AppHandle) -> Result<String, S
         }
 
         let msg = "DXVK and WineMetalGL graphics engines installed successfully.".to_string();
-        let _ = app.emit("runtime-download-progress", RuntimeDownloadProgress {
+        let _ = app.emit("runtime-download-progress", DownloadProgress {
             stage: "completed".to_string(),
             percent: 100.0,
             downloaded_mb: 17.7,
@@ -1034,7 +963,7 @@ pub async fn install_vcredist(app: tauri::AppHandle) -> Result<String, String> {
             move |prog| {
                 let _ = app_clone.emit(
                     "runtime-download-progress",
-                    RuntimeDownloadProgress {
+                    DownloadProgress {
                         stage: "downloading".to_string(),
                         percent: prog.percent * 0.6,
                         downloaded_mb: prog.downloaded_mb,
@@ -1049,7 +978,7 @@ pub async fn install_vcredist(app: tauri::AppHandle) -> Result<String, String> {
             return Err(e);
         }
 
-        let _ = app.emit("runtime-download-progress", RuntimeDownloadProgress {
+        let _ = app.emit("runtime-download-progress", DownloadProgress {
             stage: "configuring".to_string(),
             percent: 60.0,
             downloaded_mb: total_mb,
@@ -1091,7 +1020,7 @@ pub async fn install_vcredist(app: tauri::AppHandle) -> Result<String, String> {
             "Visual C++ setup completed.".to_string()
         };
 
-        let _ = app.emit("runtime-download-progress", RuntimeDownloadProgress {
+        let _ = app.emit("runtime-download-progress", DownloadProgress {
             stage: "completed".to_string(),
             percent: 100.0,
             downloaded_mb: total_mb,
@@ -1507,11 +1436,6 @@ pub async fn update_app_config(
     }
 
     Ok(())
-}
-
-#[tauri::command]
-pub async fn update_app_target_exe(bundle_path: String, new_target_exe: String) -> Result<(), String> {
-    update_app_config(bundle_path, Some(new_target_exe), None, None, None, None, None).await
 }
 
 /// 14. Uninstalls a packaged application bundle and removes its isolated micro-prefix

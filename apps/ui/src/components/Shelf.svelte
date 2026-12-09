@@ -5,7 +5,6 @@
     launchInstalledApp,
     openInFinder,
     scanAvailableExesInApp,
-    updateAppTargetExe,
     updateAppConfig,
     uninstallPackagedApp,
     launchWineTool,
@@ -149,7 +148,7 @@
     if (!selectedApp || !chosenExe) return;
 
     try {
-      await updateAppTargetExe(selectedApp.bundle_path, chosenExe);
+      await updateAppConfig(selectedApp.bundle_path, chosenExe);
       updateStatusMsg = 'Target executable saved successfully!';
       setTimeout(() => {
         isSettingsOpen = false;

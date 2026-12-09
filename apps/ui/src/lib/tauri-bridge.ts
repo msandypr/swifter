@@ -96,14 +96,6 @@ export async function dryRunCheck(
   });
 }
 
-export async function revealSaveFolder(appSlug: string): Promise<void> {
-  await invoke('reveal_save_folder', { appSlug });
-}
-
-export async function revealDriveC(appSlug: string): Promise<void> {
-  await invoke('reveal_drive_c', { appSlug });
-}
-
 export async function openSharedDriveC(): Promise<void> {
   await invoke('open_shared_drive_c');
 }
@@ -146,10 +138,6 @@ export async function runInstallerInPrefix(exePath: string, appSlug: string): Pr
 
 export async function scanAvailableExesInApp(bundlePath: string): Promise<string[]> {
   return await invoke<string[]>('scan_available_exes_in_app', { bundlePath });
-}
-
-export async function updateAppTargetExe(bundlePath: string, newTargetExe: string): Promise<void> {
-  await invoke('update_app_target_exe', { bundlePath, newTargetExe });
 }
 
 export async function updateAppConfig(
