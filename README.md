@@ -10,11 +10,15 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-macOS%2012.0+-black?style=flat-square&logo=apple" alt="Platform" />
-  <img src="https://img.shields.io/badge/Version-v1.0.0-emerald?style=flat-square" alt="Version: v1.0.0" />
+  <img src="https://img.shields.io/badge/Version-v20261210-emerald?style=flat-square" alt="Version: v20261210" />
   <img src="https://img.shields.io/badge/Framework-Tauri%20v2-24c8db?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
   <img src="https://img.shields.io/badge/Frontend-Svelte%205-ff3e00?style=flat-square&logo=svelte&logoColor=white" alt="Svelte 5" />
   <img src="https://img.shields.io/badge/Backend-Rust%202024-black?style=flat-square&logo=rust&logoColor=white" alt="Rust 2024" />
   <img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat-square" alt="License: GPLv3" />
+</p>
+
+<p align="center">
+  <img src="apps/ui/static/swifter-screenshoot.png" width="840" alt="Swifter Screenshot" />
 </p>
 
 ---
@@ -54,14 +58,14 @@ Instead of cloning multi-gigabyte virtual Windows drives for every app, Swifter 
 | **High-DPI / Retina** | Often blurry or microscopic in-game text | **Built-in Retina Mode & DPI presets (96–192 DPI)** |
 | **Troubleshooting** | Complex terminal commands or deep menus | **1-click tools: winecfg, regedit, logs, shell** |
 | **Dock Integration** | Ghost launcher icons or terminal windows | **Native Dock & App Switcher (`Cmd+Tab`) integration** |
-| **Workflow** | Multi-step bottle creation | **Drop file → Review options → Pack with Swifter** |
+| **Workflow** | Multi-step bottle creation | **Drop file → Review options → Pack App** |
 
 ### How to Use
 
 1. **Install Runtime**: Open **Settings**. Ensure Wine is installed (use the 1-Click Install button, or route to existing Homebrew Wine, Whisky, or CrossOver).
-2. **Select Application**: In **Convert**, drag & drop a Windows `.exe` or application folder, or click to browse Finder.
-3. **Configure Options**: Review executable architecture, app name, recommended graphics backend, Retina mode, DPI scaling, and launch arguments. (If dropping an installer wizard, click *Run Setup Wizard in Micro-Prefix* first).
-4. **Pack**: Click **Pack with Swifter**. Your new `.app` bundle will appear in your **Library** and `/Applications` folder.
+2. **Select Application**: In **Install**, drag & drop a Windows `.exe` or application folder, or click **Choose File or Folder**.
+3. **Configure Options**: Review app name, target executable, graphics engine, and optional **Advanced Options** (MSYNC/ESYNC, Standalone App, Retina mode, DPI scaling, launch arguments, and DXVK overlay). If dropping an installer wizard, click **Run Setup Wizard** first.
+4. **Pack**: Click **Pack App**. Your new `.app` bundle will appear in your **Library** and `/Applications` folder.
 
 ### macOS Gatekeeper Note
 
@@ -153,6 +157,9 @@ bun run version:sync
 bun run test
 # or: cargo test --workspace
 
+# UI helper unit tests
+bun test apps/ui/src/lib/env-utils.test.ts
+
 # Svelte 5 / TypeScript type-check
 bun run check
 
@@ -168,7 +175,7 @@ bun run build
 
 Compiled release artifacts will be output to:
 * `target/release/bundle/macos/Swifter.app`
-* `target/release/bundle/dmg/Swifter_1.0.0_aarch64.dmg`
+* `target/release/bundle/dmg/Swifter_20261210_aarch64.dmg`
 
 ---
 
