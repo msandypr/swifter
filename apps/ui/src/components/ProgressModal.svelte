@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CheckCircle2, Rocket, FolderOpen, X, AlertCircle } from 'lucide-svelte';
+  import { AlertCircle, CheckCircle2, FolderOpen, Package, Rocket, X } from 'lucide-svelte';
 
   let {
     isOpen = false,
@@ -25,57 +25,74 @@
 
   const stages: Record<number, { title: string; desc: string }> = {
     1: {
-      title: 'Preparing application assets',
-      desc: 'Inspecting binaries and extracting application icons...'
+      title: 'Preparing assets',
+      desc: 'Inspecting binaries and application icon...'
     },
     2: {
-      title: 'Building native macOS bundle',
-      desc: 'Configuring graphics layer, micro-prefix, Info.plist, and launcher...'
+      title: 'Building macOS bundle',
+      desc: 'Configuring graphics backend, micro-prefix, Info.plist, and launcher...'
     },
     3: {
-      title: 'Application package ready',
-      desc: 'Bundle created and registered in Applications.'
+      title: 'Package ready',
+      desc: 'Bundle saved to Applications.'
     }
   };
 
-  let progressPercent = $derived(
-    isComplete ? 100 : currentStep <= 1 ? 25 : 65
-  );
+  let progressPercent = $derived(isComplete ? 100 : currentStep <= 1 ? 25 : 65);
   let activeStage = $derived(stages[currentStep] || stages[1]);
+
+  function handleWindowKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && isOpen && (isComplete || Boolean(error))) {
+      onClose();
+    }
+  }
 </script>
 
+<svelte:window onkeydown={handleWindowKeydown} />
+
 {#if isOpen}
-  <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
-    <div class="w-full max-w-lg glass-panel rounded-2xl p-6 shadow-2xl border border-zinc-800 space-y-5 animate-in fade-in zoom-in-95 duration-200">
-      <!-- Modal Header -->
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-200 shrink-0">
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75"
+    onclick={(e) => {
+      if (e.target === e.currentTarget && (isComplete || Boolean(error))) onClose();
+    }}
+    role="presentation"
+  >
+    <div
+      class="w-full max-w-md rounded-2xl bg-[#18181b] shadow-2xl border border-white/[0.1] overflow-hidden"
+      role="dialog"
+      aria-labelledby="pack-modal-title"
+      aria-modal="true"
+    >
+      <!-- Header -->
+      <div class="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-[#111113] border border-white/[0.08] flex items-center justify-center shrink-0">
             {#if error}
-              <AlertCircle class="w-5 h-5 text-rose-400" />
+              <AlertCircle class="w-4 h-4 text-rose-400" aria-hidden="true" />
             {:else if isComplete}
-              <CheckCircle2 class="w-5 h-5 text-emerald-400" />
+              <CheckCircle2 class="w-4 h-4 text-emerald-400" aria-hidden="true" />
             {:else}
-              <div class="w-4 h-4 border-2 border-zinc-300 border-t-transparent rounded-full animate-spin"></div>
+              <Package class="w-4 h-4 text-zinc-200" aria-hidden="true" />
             {/if}
           </div>
           <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-zinc-100 truncate">
+            <h3 id="pack-modal-title" class="text-sm font-semibold text-zinc-100 truncate">
               {#if error}
                 Packaging Failed
               {:else if isComplete}
-                {appName || 'Application'} Ready
+                {appName || 'App'} Ready
               {:else}
-                Packaging {appName || 'Application'}
+                Packing {appName || 'App'}
               {/if}
             </h3>
-            <p class="text-xs text-zinc-400">
+            <p class="text-[11px] text-zinc-400">
               {#if error}
-                An issue occurred while creating the application bundle.
+                Unable to create the .app bundle.
               {:else if isComplete}
-                Application bundle successfully built.
+                Ready to launch from Applications.
               {:else}
-                Creating native macOS application bundle...
+                Creating native macOS bundle...
               {/if}
             </p>
           </div>
@@ -83,105 +100,99 @@
 
         {#if isComplete || error}
           <button
+            type="button"
             onclick={onClose}
-            class="text-zinc-400 hover:text-zinc-200 p-1 rounded-lg hover:bg-zinc-800 transition-colors cursor-pointer"
+            aria-label="Close"
+            class="p-1.5 text-zinc-400 hover:text-zinc-100 rounded-lg hover:bg-white/[0.06] transition-colors shrink-0"
           >
-            <X class="w-4 h-4" />
+            <X class="w-4 h-4" aria-hidden="true" />
           </button>
         {/if}
       </div>
 
-      {#if !isComplete && !error}
-        <!-- Real-Time Progress Track -->
-        <div class="space-y-3 p-4 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between text-xs text-zinc-300">
-              <span class="font-medium truncate pr-2">
-                {activeStage.title} ({progressPercent}%)
-              </span>
+      <!-- Body -->
+      <div class="p-5 space-y-4">
+        {#if !isComplete && !error}
+          <div class="space-y-2.5 p-3.5 rounded-xl bg-[#111113] border border-white/[0.08]">
+            <div class="flex items-center justify-between gap-2 text-xs text-zinc-200">
+              <span class="font-medium truncate">{activeStage.title}</span>
               <span class="font-mono text-[11px] text-zinc-400 shrink-0">
-                Step {Math.min(currentStep, 3)} of 3
+                {Math.min(currentStep, 3)} / 3
               </span>
             </div>
 
-            <!-- Bar Track -->
-            <div class="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
+            <div class="w-full h-1.5 bg-white/[0.08] rounded-full overflow-hidden">
               <div
-                class="h-full bg-zinc-200 rounded-full transition-all duration-300"
+                class="h-full bg-zinc-100 rounded-full transition-all duration-300"
                 style="width: {progressPercent}%"
               ></div>
             </div>
-          </div>
 
-          <!-- Details Row -->
-          <div class="flex items-center justify-between text-[11px] text-zinc-400 pt-0.5">
-            <span class="font-mono truncate">
+            <p class="text-[11px] font-mono text-zinc-400 truncate">
               {activeStage.desc}
-            </span>
+            </p>
           </div>
-        </div>
-      {:else if isComplete && !error}
-        <!-- Success State -->
-        <div class="p-4 rounded-xl bg-zinc-900 border border-zinc-800 space-y-2 text-xs text-zinc-300">
-          <div class="font-semibold text-zinc-100 flex items-center gap-1.5">
-            <CheckCircle2 class="w-4 h-4 text-emerald-400" />
-            Bundle Created Successfully
+        {:else if isComplete && !error}
+          <div class="p-3.5 rounded-xl bg-[#111113] border border-white/[0.08] space-y-1.5">
+            <div class="flex items-center gap-1.5 text-xs font-medium text-emerald-300">
+              <CheckCircle2 class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Bundle saved</span>
+            </div>
+            <div class="font-mono text-[11px] text-zinc-300 break-all select-all">
+              {bundlePath}
+            </div>
           </div>
-          <div class="font-mono text-[11px] text-zinc-400 bg-zinc-950 px-2.5 py-1.5 rounded-lg border border-zinc-800 break-all select-all">
-            {bundlePath}
-          </div>
-        </div>
 
-        <!-- Action Buttons -->
-        <div class="flex items-center gap-2 pt-1">
-          {#if onLaunch}
+          <div class="flex items-center gap-2">
+            {#if onLaunch}
+              <button
+                type="button"
+                onclick={() => onLaunch(bundlePath)}
+                class="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[36px] px-4 py-2 rounded-lg bg-zinc-100 hover:bg-white text-xs font-semibold text-zinc-950 transition-colors"
+              >
+                <Rocket class="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Launch</span>
+              </button>
+            {/if}
+
+            {#if onReveal}
+              <button
+                type="button"
+                onclick={() => onReveal(bundlePath)}
+                class="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3.5 py-2 rounded-lg bg-[#1d1d22] hover:bg-[#25252b] text-xs font-medium text-zinc-200 border border-white/[0.09] transition-colors"
+              >
+                <FolderOpen class="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                <span>Finder</span>
+              </button>
+            {/if}
+
             <button
-              onclick={() => onLaunch(bundlePath)}
-              class="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-100 hover:bg-white active:scale-95 text-xs font-semibold text-zinc-950 transition-all shadow-sm cursor-pointer"
+              type="button"
+              onclick={onClose}
+              class="min-h-[36px] px-3.5 py-2 rounded-lg bg-[#1d1d22] hover:bg-[#25252b] border border-white/[0.09] text-xs font-medium text-zinc-300 hover:text-zinc-100 transition-colors"
             >
-              <Rocket class="w-3.5 h-3.5" />
-              <span>Launch</span>
+              Done
             </button>
-          {/if}
-
-          {#if onReveal}
-            <button
-              onclick={() => onReveal(bundlePath)}
-              class="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-xs font-medium text-zinc-200 border border-zinc-700 transition-all cursor-pointer"
-            >
-              <FolderOpen class="w-3.5 h-3.5" />
-              <span>In Finder</span>
-            </button>
-          {/if}
-
-          <button
-            onclick={onClose}
-            class="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
-          >
-            Done
-          </button>
-        </div>
-      {:else if error}
-        <!-- Error State -->
-        <div class="p-4 rounded-xl bg-zinc-900 border border-rose-500/30 text-xs space-y-2 text-rose-300">
-          <div class="font-medium text-rose-200">Packaging Encountered an Error</div>
-          <p class="text-[11px] text-zinc-300 leading-relaxed">
-            Please verify that the application directory is accessible and not locked.
-          </p>
-          <div class="font-mono text-[10px] text-zinc-400 bg-zinc-950 p-2 rounded-lg border border-zinc-800 break-all select-all">
-            {error}
           </div>
-        </div>
+        {:else if error}
+          <div class="p-3.5 rounded-xl bg-[#111113] border border-rose-500/35 space-y-1.5">
+            <div class="text-xs font-medium text-rose-300">Build error</div>
+            <div class="font-mono text-[11px] text-zinc-300 break-all select-all">
+              {error}
+            </div>
+          </div>
 
-        <div class="flex justify-end pt-1">
-          <button
-            onclick={onClose}
-            class="px-5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition-all cursor-pointer"
-          >
-            Close
-          </button>
-        </div>
-      {/if}
+          <div class="flex justify-end">
+            <button
+              type="button"
+              onclick={onClose}
+              class="min-h-[36px] px-4 py-2 rounded-lg bg-[#1d1d22] hover:bg-[#25252b] border border-white/[0.09] text-zinc-200 text-xs font-medium transition-colors"
+            >
+              Close
+            </button>
+          </div>
+        {/if}
+      </div>
     </div>
   </div>
 {/if}

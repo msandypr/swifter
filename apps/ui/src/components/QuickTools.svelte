@@ -193,16 +193,16 @@
       </div>
     </div>
 
-    <div class="px-4 py-2.5 grid grid-cols-3 sm:grid-cols-6 gap-2 text-xs">
+    <div class="px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs">
       <button
         type="button"
         title="Open Wine Settings (display, audio, Windows version)"
         disabled={isToolRunning || !runtimeInstalled}
         onclick={() => handleWineTool('winecfg')}
-        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors disabled:opacity-40"
+        class="flex-1 min-w-fit flex items-center justify-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium whitespace-nowrap transition-colors disabled:opacity-40"
       >
         <Sliders class="w-3.5 h-3.5 text-zinc-300 shrink-0" aria-hidden="true" />
-        <span>Wine Config</span>
+        <span>Config</span>
       </button>
 
       <button
@@ -210,7 +210,7 @@
         title="Open Windows Registry Editor"
         disabled={isToolRunning || !runtimeInstalled}
         onclick={() => handleWineTool('regedit')}
-        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors disabled:opacity-40"
+        class="flex-1 min-w-fit flex items-center justify-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium whitespace-nowrap transition-colors disabled:opacity-40"
       >
         <Database class="w-3.5 h-3.5 text-zinc-300 shrink-0" aria-hidden="true" />
         <span>Registry</span>
@@ -221,10 +221,10 @@
         title="Open Windows Task Manager"
         disabled={isToolRunning || !runtimeInstalled}
         onclick={() => handleWineTool('taskmgr')}
-        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors disabled:opacity-40"
+        class="flex-1 min-w-fit flex items-center justify-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium whitespace-nowrap transition-colors disabled:opacity-40"
       >
         <Activity class="w-3.5 h-3.5 text-zinc-300 shrink-0" aria-hidden="true" />
-        <span>Task Mgr</span>
+        <span>Task Manager</span>
       </button>
 
       <button
@@ -232,7 +232,7 @@
         title="Open Terminal inside this app environment"
         disabled={isToolRunning || !runtimeInstalled}
         onclick={handleTerminal}
-        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors disabled:opacity-40"
+        class="flex-1 min-w-fit flex items-center justify-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium whitespace-nowrap transition-colors disabled:opacity-40"
       >
         <Terminal class="w-3.5 h-3.5 text-zinc-300 shrink-0" aria-hidden="true" />
         <span>Terminal</span>
@@ -242,7 +242,7 @@
         type="button"
         title="View recent run logs"
         onclick={handleOpenLogs}
-        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors"
+        class="flex-1 min-w-fit flex items-center justify-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-[11px] font-medium whitespace-nowrap transition-colors"
       >
         <FileText class="w-3.5 h-3.5 text-zinc-300 shrink-0" aria-hidden="true" />
         <span>Logs</span>
@@ -253,7 +253,7 @@
         title="Stop all running background Windows processes"
         disabled={isToolRunning}
         onclick={handleKill}
-        class="flex items-center justify-center gap-1.5 min-h-[34px] px-2 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-[11px] font-medium transition-colors disabled:opacity-40"
+        class="flex-1 min-w-fit flex items-center justify-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-[11px] font-medium whitespace-nowrap transition-colors disabled:opacity-40"
       >
         <SquarePower class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>Force Stop</span>

@@ -40,6 +40,7 @@
     ChevronDown,
     ChevronUp,
     ChevronRight,
+    Terminal,
     XCircle
   } from 'lucide-svelte';
 
@@ -351,7 +352,15 @@
     inspection = null;
     errorMessage = '';
   }
+
+  function handleWindowKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && isDryRunDrawerOpen) {
+      isDryRunDrawerOpen = false;
+    }
+  }
 </script>
+
+<svelte:window onkeydown={handleWindowKeydown} />
 
 <div class="flex-1 flex h-full w-full overflow-hidden bg-[#111113] text-zinc-200">
   <!-- Native macOS Sidebar -->
@@ -835,91 +844,104 @@
     onReveal={(path) => openInFinder(path)}
   />
 
-  <!-- User-Friendly Dry-Run Diagnostic Modal -->
+  <!-- Test Run Diagnostic Modal -->
   {#if isDryRunDrawerOpen}
-    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md">
-      <div class="w-full max-w-lg glass-panel rounded-2xl p-6 shadow-2xl border border-zinc-800 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+    <div
+      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75"
+      onclick={(e) => {
+        if (e.target === e.currentTarget) isDryRunDrawerOpen = false;
+      }}
+      role="presentation"
+    >
+      <div
+        class="w-full max-w-lg rounded-2xl bg-[#18181b] shadow-2xl border border-white/[0.1] overflow-hidden"
+        role="dialog"
+        aria-labelledby="dryrun-modal-title"
+        aria-modal="true"
+      >
         <!-- Header -->
-        <div class="flex items-center justify-between pb-2 border-b border-zinc-800">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-300 shrink-0">
+        <div class="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-[#111113] border border-white/[0.08] flex items-center justify-center shrink-0">
               {#if dryRunHasError}
-                <AlertTriangle class="w-5 h-5 text-rose-400" />
+                <AlertTriangle class="w-4 h-4 text-rose-400" aria-hidden="true" />
               {:else}
-                <CheckCircle2 class="w-5 h-5 text-emerald-400" />
+                <CheckCircle2 class="w-4 h-4 text-emerald-400" aria-hidden="true" />
               {/if}
             </div>
-            <div>
-              <h3 class="text-sm font-semibold text-zinc-100">
-                {dryRunHasError ? 'Test Run Encountered An Issue' : 'Test Run Successful'}
+            <div class="min-w-0">
+              <h3 id="dryrun-modal-title" class="text-sm font-semibold text-zinc-100">
+                {dryRunHasError ? 'Test Run Failed' : 'Test Run Passed'}
               </h3>
-              <p class="text-xs text-zinc-400">
-                {dryRunHasError ? 'Could not execute the binary smoothly.' : 'The game launched properly and is ready to package.'}
+              <p class="text-[11px] text-zinc-400">
+                {dryRunHasError
+                  ? 'Process exited early or failed to initialize.'
+                  : 'Process launched and stayed responsive for 3 seconds.'}
               </p>
             </div>
           </div>
 
           <button
+            type="button"
             onclick={() => (isDryRunDrawerOpen = false)}
-            class="p-1 text-zinc-400 hover:text-zinc-200 rounded-lg hover:bg-zinc-800 transition-colors cursor-pointer"
+            aria-label="Close test run report"
+            class="p-1.5 text-zinc-400 hover:text-zinc-100 rounded-lg hover:bg-white/[0.06] transition-colors shrink-0"
           >
-            <X class="w-4 h-4" />
+            <X class="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        <!-- Result Summary -->
-        <div class="p-3.5 rounded-xl bg-zinc-950/80 border border-zinc-800 text-xs space-y-2 text-zinc-300">
-          {#if dryRunHasError}
-            <div class="text-rose-300 leading-relaxed font-medium">
-              The game process could not start or a required dependency was not found.
+        <!-- Body -->
+        <div class="p-5 space-y-3.5">
+          <div class="p-3.5 rounded-xl bg-[#111113] border {dryRunHasError ? 'border-rose-500/35' : 'border-white/[0.08]'} space-y-1">
+            <div class="text-xs font-medium {dryRunHasError ? 'text-rose-200' : 'text-zinc-100'}">
+              {dryRunHasError
+                ? 'Startup error or missing Windows dependency detected.'
+                : 'Executable initialized under the selected Wine backend.'}
             </div>
             <p class="text-[11px] text-zinc-400 leading-relaxed">
-              Tip: If this is an installer, run the setup wizard first. You can also try changing the translation engine (DXVK vs Vanilla) in the settings above.
+              {dryRunHasError
+                ? 'If this is an installer, run Setup Wizard first, or switch between DXVK and Vanilla Wine.'
+                : 'You can inspect Wine output below or proceed with Pack App.'}
             </p>
-          {:else}
-            <div class="text-zinc-200 leading-relaxed font-medium">
-              Process initialized and ran without crashing.
-            </div>
-            <p class="text-[11px] text-zinc-400 leading-relaxed">
-              The translation layer successfully allocated memory, created windows, and handled graphics initialization.
-            </p>
-          {/if}
-        </div>
+          </div>
 
-        <!-- Collapsible Technical Terminal Logs -->
-        <div class="space-y-2">
-          <button
-            onclick={() => (isShowTerminalLogs = !isShowTerminalLogs)}
-            class="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 hover:text-zinc-300 transition-colors cursor-pointer"
-          >
+          <div class="space-y-2">
+            <button
+              type="button"
+              aria-expanded={isShowTerminalLogs}
+              onclick={() => (isShowTerminalLogs = !isShowTerminalLogs)}
+              class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-zinc-100 transition-colors"
+            >
+              <Terminal class="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+              <span>{isShowTerminalLogs ? 'Hide output logs' : 'Show output logs'}</span>
+              {#if isShowTerminalLogs}
+                <ChevronUp class="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+              {:else}
+                <ChevronDown class="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+              {/if}
+            </button>
+
             {#if isShowTerminalLogs}
-              <ChevronUp class="w-3.5 h-3.5" />
-              <span>Hide Technical Details</span>
-            {:else}
-              <ChevronDown class="w-3.5 h-3.5" />
-              <span>View Technical Details (Logs)</span>
+              <div class="max-h-48 overflow-y-auto font-mono text-[11px] leading-relaxed p-3 rounded-xl bg-[#111113] border border-white/[0.08] space-y-0.5 select-text overscroll-contain">
+                {#each dryRunLogs as line}
+                  <div class={line.includes('err:') || line.includes('Error:') ? 'text-rose-300' : line.includes('warn:') || line.includes('[WARNING]') ? 'text-amber-300' : 'text-zinc-300'}>
+                    {line}
+                  </div>
+                {/each}
+              </div>
             {/if}
-          </button>
+          </div>
 
-          {#if isShowTerminalLogs}
-            <div class="max-h-48 overflow-y-auto font-mono text-[10px] p-3 rounded-xl bg-black/60 border border-zinc-800 text-zinc-400 space-y-0.5 select-text">
-              {#each dryRunLogs as line}
-                <div class="{line.includes('err:') || line.includes('Error:') ? 'text-rose-400' : line.includes('warn:') ? 'text-amber-400' : 'text-zinc-400'}">
-                  {line}
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </div>
-
-        <!-- Modal Actions -->
-        <div class="flex justify-end pt-1">
-          <button
-            onclick={() => (isDryRunDrawerOpen = false)}
-            class="px-5 py-2.5 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold active:scale-95 transition-all shadow-sm cursor-pointer"
-          >
-            Close
-          </button>
+          <div class="flex justify-end pt-1">
+            <button
+              type="button"
+              onclick={() => (isDryRunDrawerOpen = false)}
+              class="min-h-[36px] px-4 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold transition-colors"
+            >
+              Close
+            </button>
+          </div>
         </div>
       </div>
     </div>
