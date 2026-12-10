@@ -1,5 +1,5 @@
 use std::fs;
-use std::os::unix::fs::{symlink, PermissionsExt};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use slugify::slugify;
 
@@ -142,15 +142,8 @@ pub fn build_application_bundle(options: BuildAppOptions) -> Result<PathBuf, Str
     fs::write(resources_dir.join("swifter.config.json"), config_json)
         .map_err(|e| format!("Failed to write swifter.config.json: {}", e))?;
 
-    // 4. Create launcher executable with chmod +x
-    let launcher_script = launcher_shim::generate_launcher_script(&config);
-    let launcher_path = macos_dir.join("launcher");
-    fs::write(&launcher_path, launcher_script)
-        .map_err(|e| format!("Failed to write launcher script: {}", e))?;
-
-    let permissions = fs::Permissions::from_mode(0o755);
-    fs::set_permissions(&launcher_path, permissions)
-        .map_err(|e| format!("Failed to set launcher executable permissions: {}", e))?;
+    // 4. Install launcher executable, Dock identity shim dylib, and Info.plist flags
+    launcher_shim::install_bundle_runtime_files(&bundle_path, &config)?;
 
     // 5. Place AppIcon.icns & AppIcon.png
     let target_icns = resources_dir.join("AppIcon.icns");
@@ -314,6 +307,14 @@ fn generate_info_plist(app_slug: &str, app_name: &str) -> String {
     <string>1.0.0</string>
     <key>LSMinimumSystemVersion</key>
     <string>12.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>Swifter needs access to your Documents folder to run packaged application files.</string>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>Swifter needs access to your Desktop folder to run packaged application files.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>Swifter needs access to your Downloads folder to run packaged application files.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
@@ -348,6 +349,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), std::io::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn test_info_plist_generation() {
@@ -357,7 +359,8 @@ mod tests {
         assert!(plist.contains("<string>launcher</string>"));
         assert!(plist.contains("<string>AppIcon</string>"));
         assert!(plist.contains("<key>NSHighResolutionCapable</key>"));
-        assert!(!plist.contains("<key>LSUIElement</key>"));
+        assert!(plist.contains("<key>LSUIElement</key>"));
+        assert!(plist.contains("<key>NSDocumentsFolderUsageDescription</key>"));
 
         let escaped = generate_info_plist("mount-blade", "Mount & Blade <Warband>");
         assert!(escaped.contains("<string>Mount &amp; Blade &lt;Warband&gt;</string>"));
@@ -404,6 +407,8 @@ mod tests {
         assert!(launcher.exists());
         let perm = fs::metadata(&launcher).unwrap().permissions();
         assert_eq!(perm.mode() & 0o111, 0o111, "Launcher must be executable");
+        #[cfg(target_os = "macos")]
+        assert!(bundle.join("Contents/Frameworks/libswifter_dock_shim.dylib").exists());
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

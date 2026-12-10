@@ -467,9 +467,24 @@ pub async fn list_installed_apps() -> Result<Vec<InstalledAppInfo>, String> {
     .map_err(|e| format!("Task execution error: {}", e))?
 }
 
+fn write_bundle_launcher(
+    bundle: &std::path::Path,
+    app_cfg: &launcher_shim::SwifterAppConfig,
+) -> Result<(), String> {
+    launcher_shim::install_bundle_runtime_files(bundle, app_cfg)
+}
+
 /// 6. Launches an installed macOS application bundle
 #[tauri::command]
 pub async fn launch_installed_app(bundle_path: String) -> Result<(), String> {
+    let bundle = PathBuf::from(&bundle_path);
+    let config_path = bundle.join("Contents/Resources/swifter.config.json");
+    if let Ok(content) = std::fs::read_to_string(&config_path) {
+        if let Ok(app_cfg) = serde_json::from_str::<launcher_shim::SwifterAppConfig>(&content) {
+            let _ = write_bundle_launcher(&bundle, &app_cfg);
+        }
+    }
+
     Command::new("open")
         .arg(&bundle_path)
         .spawn()
@@ -1467,13 +1482,7 @@ pub async fn update_app_config(
 
     let app_cfg = serde_json::from_value::<launcher_shim::SwifterAppConfig>(cfg)
         .map_err(|e| format!("Invalid updated config schema: {}", e))?;
-    let launcher_script = launcher_shim::generate_launcher_script(&app_cfg);
-    let launcher_path = bundle.join("Contents/MacOS/launcher");
-    std::fs::write(&launcher_path, launcher_script)
-        .map_err(|e| format!("Failed to update launcher script: {}", e))?;
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&launcher_path, std::fs::Permissions::from_mode(0o755))
-        .map_err(|e| format!("Failed to set launcher permissions: {}", e))?;
+    write_bundle_launcher(&bundle, &app_cfg)?;
 
     // Synchronize prefix registry
     let (_, prefix_dir) = get_prefix_dir_for_bundle(&bundle_path);
@@ -1892,7 +1901,12 @@ mod tests {
         ));
         assert!(res.is_ok(), "update_app_config failed: {:?}", res);
 
-        let launcher = std::fs::read_to_string(bundle.join("Contents/MacOS/launcher")).unwrap();
+        assert!(bundle.join("Contents/MacOS/launcher").exists());
+        #[cfg(target_os = "macos")]
+        let script_path = bundle.join("Contents/Resources/launch.sh");
+        #[cfg(not(target_os = "macos"))]
+        let script_path = bundle.join("Contents/MacOS/launcher");
+        let launcher = std::fs::read_to_string(script_path).unwrap();
         assert!(launcher.contains("EXE_REL='bin/game.exe'"));
         assert!(launcher.contains("BACKEND='D3DMetal'"));
         assert!(launcher.contains("DPI=96"));

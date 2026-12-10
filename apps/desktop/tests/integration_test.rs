@@ -66,9 +66,14 @@ fn test_end_to_end_game_packaging_pipeline() {
     assert_eq!(mode & 0o111, 0o111, "Launcher must be executable (0o755)");
 
     // 6. Verify launcher script syntax with bash -n
+    #[cfg(target_os = "macos")]
+    let script_path = resources.join("launch.sh");
+    #[cfg(not(target_os = "macos"))]
+    let script_path = launcher.clone();
+    assert!(script_path.exists(), "Launch script missing");
     let syntax_check = Command::new("bash")
         .arg("-n")
-        .arg(&launcher)
+        .arg(&script_path)
         .output()
         .expect("Failed to run bash syntax check");
     assert!(

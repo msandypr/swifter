@@ -1,4 +1,154 @@
 use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::Path;
+
+#[cfg(target_os = "macos")]
+pub const DOCK_SHIM_DYLIB: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/libswifter_dock_shim.dylib"));
+
+#[cfg(target_os = "macos")]
+pub const LAUNCHER_STUB_BIN: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/swifter-launcher"));
+
+fn ensure_plist_keys(plist: &str) -> Option<String> {
+    let mut updated = plist.to_string();
+    let required_entries = [
+        ("<key>LSUIElement</key>", "    <key>LSUIElement</key>\n    <true/>\n"),
+        (
+            "<key>NSDocumentsFolderUsageDescription</key>",
+            "    <key>NSDocumentsFolderUsageDescription</key>\n    <string>Swifter needs access to your Documents folder to run packaged application files.</string>\n",
+        ),
+        (
+            "<key>NSDesktopFolderUsageDescription</key>",
+            "    <key>NSDesktopFolderUsageDescription</key>\n    <string>Swifter needs access to your Desktop folder to run packaged application files.</string>\n",
+        ),
+        (
+            "<key>NSDownloadsFolderUsageDescription</key>",
+            "    <key>NSDownloadsFolderUsageDescription</key>\n    <string>Swifter needs access to your Downloads folder to run packaged application files.</string>\n",
+        ),
+    ];
+
+    let mut changed = false;
+    for (needle, snippet) in required_entries {
+        if !updated.contains(needle) {
+            if let Some(idx) = updated.rfind("</dict>") {
+                updated = format!("{}{}{}", &updated[..idx], snippet, &updated[idx..]);
+                changed = true;
+            }
+        }
+    }
+
+    if changed {
+        Some(updated)
+    } else {
+        None
+    }
+}
+
+/// Installs or refreshes Contents/MacOS/launcher (native Mach-O stub for TCC compatibility),
+/// Contents/Resources/launch.sh, the Cocoa Dock shim dylib, and Info.plist keys.
+pub fn install_bundle_runtime_files(
+    bundle_path: &Path,
+    config: &SwifterAppConfig,
+) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let contents_dir = bundle_path.join("Contents");
+    let macos_dir = contents_dir.join("MacOS");
+    let resources_dir = contents_dir.join("Resources");
+    fs::create_dir_all(&macos_dir)
+        .map_err(|e| format!("Failed to create MacOS directory: {}", e))?;
+    fs::create_dir_all(&resources_dir)
+        .map_err(|e| format!("Failed to create Resources directory: {}", e))?;
+
+    let launcher_script = generate_launcher_script(config);
+    let launcher_path = macos_dir.join("launcher");
+
+    #[cfg(target_os = "macos")]
+    {
+        let launch_sh_path = resources_dir.join("launch.sh");
+        let needs_sh = fs::read_to_string(&launch_sh_path)
+            .map(|existing| existing != launcher_script)
+            .unwrap_or(true);
+        if needs_sh {
+            fs::write(&launch_sh_path, &launcher_script)
+                .map_err(|e| format!("Failed to write launch.sh script: {}", e))?;
+            fs::set_permissions(&launch_sh_path, fs::Permissions::from_mode(0o755))
+                .map_err(|e| format!("Failed to set launch.sh permissions: {}", e))?;
+        }
+
+        let needs_stub = fs::read(&launcher_path)
+            .map(|existing| existing != LAUNCHER_STUB_BIN)
+            .unwrap_or(true);
+        if needs_stub {
+            fs::write(&launcher_path, LAUNCHER_STUB_BIN)
+                .map_err(|e| format!("Failed to update native launcher binary: {}", e))?;
+            fs::set_permissions(&launcher_path, fs::Permissions::from_mode(0o755))
+                .map_err(|e| format!("Failed to set launcher permissions: {}", e))?;
+            let _ = std::process::Command::new("/usr/bin/xattr")
+                .args(["-d", "com.apple.quarantine"])
+                .arg(&launcher_path)
+                .output();
+            let _ = std::process::Command::new("/usr/bin/codesign")
+                .args(["--force", "--sign", "-"])
+                .arg(&launcher_path)
+                .output();
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        fs::write(&launcher_path, &launcher_script)
+            .map_err(|e| format!("Failed to update launcher script: {}", e))?;
+        fs::set_permissions(&launcher_path, fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("Failed to set launcher permissions: {}", e))?;
+    }
+
+    let legacy_swifter_wine = macos_dir.join("swifter-wine");
+    if legacy_swifter_wine.exists() {
+        let _ = fs::remove_file(&legacy_swifter_wine);
+    }
+
+    let frameworks_dir = contents_dir.join("Frameworks");
+    let legacy_wine_rt = frameworks_dir.join("wine_rt");
+    if legacy_wine_rt.exists() {
+        let _ = fs::remove_dir_all(&legacy_wine_rt);
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        fs::create_dir_all(&frameworks_dir)
+            .map_err(|e| format!("Failed to create Frameworks directory: {}", e))?;
+        let shim_path = frameworks_dir.join("libswifter_dock_shim.dylib");
+        let needs_write = match fs::read(&shim_path) {
+            Ok(existing) => existing != DOCK_SHIM_DYLIB,
+            Err(_) => true,
+        };
+        if needs_write {
+            fs::write(&shim_path, DOCK_SHIM_DYLIB)
+                .map_err(|e| format!("Failed to write Dock shim dylib: {}", e))?;
+            fs::set_permissions(&shim_path, fs::Permissions::from_mode(0o755))
+                .map_err(|e| format!("Failed to set Dock shim permissions: {}", e))?;
+            let _ = std::process::Command::new("/usr/bin/xattr")
+                .args(["-d", "com.apple.quarantine"])
+                .arg(&shim_path)
+                .output();
+            let _ = std::process::Command::new("/usr/bin/codesign")
+                .args(["--force", "--sign", "-"])
+                .arg(&shim_path)
+                .output();
+        }
+    }
+
+    let plist_path = contents_dir.join("Info.plist");
+    if let Ok(plist) = fs::read_to_string(&plist_path) {
+        if let Some(updated) = ensure_plist_keys(&plist) {
+            let _ = fs::write(&plist_path, updated);
+        }
+    }
+
+    Ok(())
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct SwifterAppConfig {
@@ -90,7 +240,7 @@ pub fn split_shell_args(raw: &str) -> Vec<String> {
 
 /// Generates the POSIX shell script content for Contents/MacOS/launcher
 pub fn generate_launcher_script(config: &SwifterAppConfig) -> String {
-    let mut script = String::from("#!/bin/bash\nset -e\n\n");
+    let mut script = String::from("#!/bin/bash\n\n");
     script.push_str("# Swifter Native Application Launcher\n");
     script.push_str("CONTENTS_DIR=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\"\n");
     script.push_str("RESOURCES_DIR=\"$CONTENTS_DIR/Resources\"\n");
@@ -203,14 +353,6 @@ if [ "$ENABLE_RETINA" = "1" ]; then
 else
     export WINE_ENABLE_RETINA=0
 fi
-
-# Synchronize Wine prefix LogPixels registry with configured DPI
-if [ -f "$WINEPREFIX/user.reg" ] && [ -n "$DPI" ]; then
-    HEX_DPI=$(printf "%08x" "$DPI")
-    if ! grep -q "LogPixels\"=dword:$HEX_DPI" "$WINEPREFIX/user.reg" 2>/dev/null; then
-        sed -i '' -e "s/\"LogPixels\"=dword:[0-9a-fA-F]*/\"LogPixels\"=dword:$HEX_DPI/g" "$WINEPREFIX/user.reg" 2>/dev/null || true
-    fi
-fi
 "#);
 
     // Custom environment variables from config (validated keys, single-quoted values)
@@ -244,7 +386,7 @@ fi
 
 # If TARGET_EXE is still an installer or not found, auto-discover installed binary in Program Files, Games, or AppData
 if [ -z "$TARGET_EXE" ] || echo "$EXE_REL" | grep -qiE "setup|install"; then
-    DISCOVERED="$(find "$WINEPREFIX/drive_c/Program Files" "$WINEPREFIX/drive_c/Program Files (x86)" "$WINEPREFIX/drive_c/Games" "$WINEPREFIX/drive_c/users" "$HOME/Library/Application Support/Swifter/runtimes/wine-shared/drive_c/Program Files" "$HOME/Library/Application Support/Swifter/runtimes/wine-shared/drive_c/Program Files (x86)" -maxdepth 8 -iname "*.exe" 2>/dev/null | grep -viE "unins|setup|install|crash|vcredist|updater|dotnet" | head -n 1)"
+    DISCOVERED="$(find "$WINEPREFIX/drive_c/Program Files" "$WINEPREFIX/drive_c/Program Files (x86)" "$WINEPREFIX/drive_c/Games" "$WINEPREFIX/drive_c/users" "$HOME/Library/Application Support/Swifter/runtimes/wine-shared/drive_c/Program Files" "$HOME/Library/Application Support/Swifter/runtimes/wine-shared/drive_c/Program Files (x86)" -maxdepth 8 -iname "*.exe" 2>/dev/null | grep -viE "unins|setup|install|crash|vcredist|updater|dotnet" | head -n 1 || true)"
     if [ -n "$DISCOVERED" ] && [ -f "$DISCOVERED" ]; then
         TARGET_EXE="$DISCOVERED"
     fi
@@ -256,44 +398,169 @@ if [ -z "$TARGET_EXE" ] || [ ! -f "$TARGET_EXE" ]; then
 fi
 
 # Set working directory to executable folder so assets load relatively
-cd "$(dirname "$TARGET_EXE")"
+cd "$(dirname "$TARGET_EXE")" || exit 1
 
-# Locate wineserver binary to accurately monitor prefix session lifecycle
-WINESERVER_BIN="$(dirname "$WINE_BIN")/wineserver"
+# Resolve symlinked Wine binary so runtime libraries and wineserver are discovered accurately
+REAL_WINE_BIN="$(cd "$(dirname "$WINE_BIN")" 2>/dev/null && pwd)/$(basename "$WINE_BIN")"
+while [ -L "$REAL_WINE_BIN" ]; do
+    LINK_TARGET="$(readlink "$REAL_WINE_BIN")"
+    case "$LINK_TARGET" in
+        /*) REAL_WINE_BIN="$LINK_TARGET" ;;
+        *) REAL_WINE_BIN="$(dirname "$REAL_WINE_BIN")/$LINK_TARGET" ;;
+    esac
+done
+WINE_BIN_DIR="$(cd -P "$(dirname "$REAL_WINE_BIN")" 2>/dev/null && pwd)"
+WINE_ROOT="$(cd -P "$WINE_BIN_DIR/.." 2>/dev/null && pwd)"
+
+WINESERVER_BIN="$WINE_BIN_DIR/wineserver"
 if [ ! -x "$WINESERVER_BIN" ]; then
     WINESERVER_BIN="$(command -v wineserver 2>/dev/null || echo "")"
+fi
+if [ -n "$WINESERVER_BIN" ] && [ -x "$WINESERVER_BIN" ]; then
+    export WINESERVER="$WINESERVER_BIN"
+fi
+
+# Configure Dock & Menu Bar identity shim so main and child Wine windows share one Dock icon and app name
+EXEC_WINE_BIN="$WINE_BIN"
+SHIM_DYLIB="$CONTENTS_DIR/Frameworks/libswifter_dock_shim.dylib"
+ICON_ICNS="$RESOURCES_DIR/AppIcon.icns"
+
+export SWIFTER_APP_NAME="$APP_NAME"
+export SWIFTER_BUNDLE_ID="com.swifter.app.$APP_SLUG"
+export SWIFTER_APP_PATH="$(cd "$CONTENTS_DIR/.." 2>/dev/null && pwd)"
+if [ -f "$ICON_ICNS" ]; then
+    export SWIFTER_ICON_PATH="$ICON_ICNS"
+fi
+
+# Mirror minimal UNIX runtime into $WINEPREFIX/.swifter_wine_rt (outside the .app bundle so macOS bundle signature & TCC grants stay intact)
+if [ -f "$SHIM_DYLIB" ] && [ -w "$WINEPREFIX" ] && [ -d "$WINE_ROOT/lib/wine/x86_64-unix" ]; then
+    RT_DIR="$WINEPREFIX/.swifter_wine_rt"
+    UNIX_WINE_BIN="$WINE_ROOT/lib/wine/x86_64-unix/wine"
+    [ ! -x "$UNIX_WINE_BIN" ] && [ -x "$WINE_ROOT/lib/wine/x86_64-unix/wine64" ] && UNIX_WINE_BIN="$WINE_ROOT/lib/wine/x86_64-unix/wine64"
+    NAMED_WINE_BIN="$RT_DIR/lib/wine/x86_64-unix/$APP_NAME"
+    STAMP_VAL="$REAL_WINE_BIN|$APP_NAME|$APP_SLUG"
+    NEEDS_RT_REBUILD=0
+    if [ ! -x "$RT_DIR/bin/wine" ] || [ ! -x "$NAMED_WINE_BIN" ] || [ ! -f "$RT_DIR/.swifter_stamp" ]; then
+        NEEDS_RT_REBUILD=1
+    elif [ "$(cat "$RT_DIR/.swifter_stamp" 2>/dev/null || echo "")" != "$STAMP_VAL" ]; then
+        NEEDS_RT_REBUILD=1
+    fi
+
+    if [ "$NEEDS_RT_REBUILD" -eq 1 ]; then
+        NEEDS_RESIGN_SO=0
+        if codesign -dv "$REAL_WINE_BIN" 2>&1 | grep -qE "flags=.*(runtime|restrict|library-validation)"; then
+            NEEDS_RESIGN_SO=1
+        elif [ -f "$UNIX_WINE_BIN" ] && codesign -dv "$UNIX_WINE_BIN" 2>&1 | grep -qE "flags=.*(runtime|restrict|library-validation)"; then
+            NEEDS_RESIGN_SO=1
+        fi
+
+        rm -rf "$RT_DIR" 2>/dev/null || true
+        mkdir -p "$RT_DIR/bin" "$RT_DIR/lib/wine/x86_64-unix"
+        for l in "$WINE_ROOT/lib/"*; do
+            bl="$(basename "$l")"
+            [ "$bl" != "wine" ] && ln -sf "$l" "$RT_DIR/lib/$bl"
+        done
+        for d in "$WINE_ROOT/lib/wine/"*; do
+            bd="$(basename "$d")"
+            [ "$bd" != "x86_64-unix" ] && ln -sf "$d" "$RT_DIR/lib/wine/$bd"
+        done
+        for f in "$WINE_ROOT/lib/wine/x86_64-unix/"*; do
+            bf="$(basename "$f")"
+            case "$bf" in
+                wine|wine64|*.so)
+                    cp -fL "$f" "$RT_DIR/lib/wine/x86_64-unix/$bf"
+                    if [ "$NEEDS_RESIGN_SO" -eq 1 ]; then
+                        codesign --force --sign - "$RT_DIR/lib/wine/x86_64-unix/$bf" 2>/dev/null || true
+                    fi
+                    ;;
+                *) ln -sf "$f" "$RT_DIR/lib/wine/x86_64-unix/$bf" ;;
+            esac
+        done
+        cp -fL "$REAL_WINE_BIN" "$RT_DIR/bin/wine"
+        xattr -d com.apple.quarantine "$RT_DIR/bin/wine" 2>/dev/null || true
+        if [ "$NEEDS_RESIGN_SO" -eq 1 ]; then
+            codesign --force --sign - "$RT_DIR/bin/wine" 2>/dev/null || true
+        fi
+        [ -n "$WINESERVER_BIN" ] && ln -sf "$WINESERVER_BIN" "$RT_DIR/bin/wineserver"
+        [ -d "$WINE_ROOT/share" ] && ln -sf "$WINE_ROOT/share" "$RT_DIR/share"
+
+        if [ -f "$UNIX_WINE_BIN" ]; then
+            if ! /usr/bin/perl -e '
+                use strict; use warnings;
+                my ($src, $dst, $name, $bid) = @ARGV;
+                open my $in, "<:raw", $src or exit 1;
+                local $/; my $buf = <$in>; close $in;
+                my $start = index($buf, "<?xml version=");
+                my $end_tag = "</plist>";
+                my $end = $start >= 0 ? index($buf, $end_tag, $start) : -1;
+                exit 1 if $start < 0 || $end < 0;
+                $end += length($end_tag);
+                my $slot = $end - $start;
+                sub esc { my $s = shift; $s =~ s/&/&amp;/g; $s =~ s/</&lt;/g; $s =~ s/>/&gt;/g; return $s; }
+                my $ename = esc($name); my $ebid = esc($bid);
+                my $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict><key>CFBundleDevelopmentRegion</key><string>English</string><key>CFBundleExecutable</key><string>$ename</string><key>CFBundleIdentifier</key><string>$ebid</string><key>CFBundleInfoDictionaryVersion</key><string>6.0</string><key>CFBundleName</key><string>$ename</string><key>CFBundleDisplayName</key><string>$ename</string><key>CFBundlePackageType</key><string>APPL</string><key>NSPrincipalClass</key><string>WineApplication</string><key>LSUIElement</key><string>1</string></dict></plist>";
+                exit 1 if length($xml) > $slot;
+                $xml .= " " x ($slot - length($xml));
+                substr($buf, $start, $slot, $xml);
+                open my $out, ">:raw", $dst or exit 1;
+                print $out $buf; close $out;
+            ' "$UNIX_WINE_BIN" "$NAMED_WINE_BIN" "$APP_NAME" "$SWIFTER_BUNDLE_ID" 2>/dev/null; then
+                cp -fL "$UNIX_WINE_BIN" "$NAMED_WINE_BIN" 2>/dev/null || true
+            fi
+            chmod 755 "$NAMED_WINE_BIN" 2>/dev/null || true
+            xattr -d com.apple.quarantine "$NAMED_WINE_BIN" 2>/dev/null || true
+            codesign --force --sign - "$NAMED_WINE_BIN" 2>/dev/null || true
+        fi
+        printf '%s' "$STAMP_VAL" > "$RT_DIR/.swifter_stamp"
+    fi
+
+    if [ -x "$RT_DIR/bin/wine" ]; then
+        EXEC_WINE_BIN="$RT_DIR/bin/wine"
+    fi
+    if [ -x "$NAMED_WINE_BIN" ]; then
+        export SWIFTER_CUSTOM_WINE_BIN="$NAMED_WINE_BIN"
+    fi
 fi
 
 # Setup session logging in micro-prefix
 LOG_FILE="$WINEPREFIX/last_run.log"
-echo "=== Swifter Launch Session: $(date) ===" > "$LOG_FILE"
-echo "App: $APP_NAME ($APP_SLUG)" >> "$LOG_FILE"
-echo "Executable: $TARGET_EXE" >> "$LOG_FILE"
-echo "Backend: $BACKEND" >> "$LOG_FILE"
-echo "Wine: $WINE_BIN" >> "$LOG_FILE"
-if [ -n "$LAUNCH_ARGS" ]; then
-    echo "Launch Arguments: $LAUNCH_ARGS" >> "$LOG_FILE"
-fi
-echo "=========================================" >> "$LOG_FILE"
+{
+    echo "=== Swifter Launch Session: $(date) ==="
+    echo "App: $APP_NAME ($APP_SLUG)"
+    echo "Executable: $TARGET_EXE"
+    echo "Backend: $BACKEND"
+    echo "Wine: $EXEC_WINE_BIN"
+    if [ -n "$LAUNCH_ARGS" ]; then
+        echo "Launch Arguments: $LAUNCH_ARGS"
+    fi
+    echo "========================================="
+} > "$LOG_FILE"
 
-# Execute target binary via Wine in the background with configured launch arguments
+# Bootstrap fresh/incomplete prefix synchronously before starting target executable to prevent first-launch races
+if [ ! -f "$WINEPREFIX/.update-timestamp" ] || [ ! -f "$WINEPREFIX/user.reg" ]; then
+    echo "Initializing Wine prefix before launch..." >> "$LOG_FILE"
+    WINEDLLOVERRIDES="mscoree=d;mshtml=d" WINEDEBUG="-all" "$EXEC_WINE_BIN" wineboot -u >> "$LOG_FILE" 2>&1 || true
+fi
+
+# Synchronize Wine prefix LogPixels registry with configured DPI after prefix initialization
+if [ -f "$WINEPREFIX/user.reg" ] && [ -n "$DPI" ]; then
+    HEX_DPI=$(printf "%08x" "$DPI")
+    if ! grep -q "LogPixels\"=dword:$HEX_DPI" "$WINEPREFIX/user.reg" 2>/dev/null; then
+        sed -i '' -e "s/\"LogPixels\"=dword:[0-9a-fA-F]*/\"LogPixels\"=dword:$HEX_DPI/g" "$WINEPREFIX/user.reg" 2>/dev/null || true
+    fi
+fi
+
+# Inject Cocoa Dock shim right before starting target executable (inherited by spawned child .exe processes)
+if [ -f "$SHIM_DYLIB" ]; then
+    export DYLD_INSERT_LIBRARIES="$SHIM_DYLIB${DYLD_INSERT_LIBRARIES:+:$DYLD_INSERT_LIBRARIES}"
+fi
+
+# Replace shell process in-place with Wine so LaunchServices tracks the running app cleanly
+exec >> "$LOG_FILE" 2>&1
 if [ ${#LAUNCH_ARGS_ARR[@]} -gt 0 ]; then
-    "$WINE_BIN" "$TARGET_EXE" "${LAUNCH_ARGS_ARR[@]}" "$@" >> "$LOG_FILE" 2>&1 &
+    exec "$EXEC_WINE_BIN" "$TARGET_EXE" "${LAUNCH_ARGS_ARR[@]}" "$@"
 else
-    "$WINE_BIN" "$TARGET_EXE" "$@" >> "$LOG_FILE" 2>&1 &
-fi
-WINE_MAIN_PID=$!
-
-sleep 1
-
-# Monitor Wine prefix session: wait while any process in this prefix is running
-# This ensures updaters/launchers that spawn a game process and exit do not terminate the game
-if [ -n "$WINESERVER_BIN" ] && [ -x "$WINESERVER_BIN" ]; then
-    while "$WINESERVER_BIN" -k0 >/dev/null 2>&1; do
-        sleep 1
-    done
-else
-    wait $WINE_MAIN_PID 2>/dev/null || true
+    exec "$EXEC_WINE_BIN" "$TARGET_EXE" "$@"
 fi
 "#);
     script
@@ -338,8 +605,15 @@ mod tests {
         };
 
         let script = generate_launcher_script(&cfg);
+        assert!(script.starts_with("#!/bin/bash\n\n"));
+        assert!(!script.contains("\nset -e\n"));
         assert!(script.contains("LAUNCH_ARGS_ARR=('--mode=1280,720' '-novid')"));
         assert!(script.contains("export GAME_LABEL='Bob'\\''s $Game'"));
+        assert!(script.contains("DYLD_INSERT_LIBRARIES"));
+        assert!(script.contains("libswifter_dock_shim.dylib"));
+        assert!(script.contains("wineboot -u"));
+        assert!(!script.contains("\"$WINESERVER_BIN\" -w"));
+        assert!(script.contains("exec \"$EXEC_WINE_BIN\" \"$TARGET_EXE\""));
         assert!(!script.contains("BAD;INJECT"));
         assert!(!script.contains("cut -d'\"'"));
 
@@ -352,5 +626,45 @@ mod tests {
             "Launcher bash -n failed: {}",
             String::from_utf8_lossy(&syntax.stderr)
         );
+    }
+
+    #[test]
+    fn test_install_bundle_runtime_files_writes_shim_and_lsui_element() {
+        let temp_bundle = std::env::temp_dir().join("swifter_test_runtime_files.app");
+        let _ = fs::remove_dir_all(&temp_bundle);
+        fs::create_dir_all(temp_bundle.join("Contents/MacOS")).unwrap();
+        fs::write(temp_bundle.join("Contents/MacOS/swifter-wine"), b"old").unwrap();
+        fs::write(
+            temp_bundle.join("Contents/Info.plist"),
+            "<plist><dict>\n    <key>CFBundleName</key>\n    <string>Demo</string>\n</dict></plist>\n",
+        )
+        .unwrap();
+
+        let cfg = SwifterAppConfig {
+            app_name: "Demo".to_string(),
+            app_slug: "demo".to_string(),
+            target_exe_relative: "game.exe".to_string(),
+            backend: "DXVK".to_string(),
+            enable_msync: true,
+            enable_esync: true,
+            enable_retina: true,
+            dpi: 144,
+            launch_args: String::new(),
+            custom_env: HashMap::new(),
+        };
+
+        install_bundle_runtime_files(&temp_bundle, &cfg).unwrap();
+        assert!(!temp_bundle.join("Contents/MacOS/swifter-wine").exists());
+        assert!(temp_bundle.join("Contents/MacOS/launcher").exists());
+        #[cfg(target_os = "macos")]
+        {
+            assert!(temp_bundle.join("Contents/Resources/launch.sh").exists());
+            assert!(temp_bundle.join("Contents/Frameworks/libswifter_dock_shim.dylib").exists());
+        }
+        let plist = fs::read_to_string(temp_bundle.join("Contents/Info.plist")).unwrap();
+        assert!(plist.contains("<key>LSUIElement</key>"));
+        assert!(plist.contains("<key>NSDocumentsFolderUsageDescription</key>"));
+
+        let _ = fs::remove_dir_all(&temp_bundle);
     }
 }
