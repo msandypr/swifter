@@ -1,208 +1,139 @@
-<p align="center">
-  <img src="apps/ui/static/logo-swifter.png" width="100" height="100" alt="Swifter Logo" />
-</p>
+<div align="center">
+  <img src="apps/ui/static/logo-swifter.png" alt="Swifter Logo" width="112" />
+  <h1>Swifter</h1>
+  <p>Package Windows executables (.exe) and game folders into standalone macOS .app bundles.</p>
 
-<h1 align="center">Swifter</h1>
+  <p>
+    <a href="https://github.com/msandypr/swifter/releases"><img src="https://img.shields.io/badge/version-v20261210-18181b?style=flat-square" alt="Version v20261210" /></a>
+    <img src="https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon%20%26%20Intel)-18181b?style=flat-square" alt="Platform macOS" />
+    <img src="https://img.shields.io/badge/license-GPL--3.0-18181b?style=flat-square" alt="License GPL-3.0" />
+  </p>
 
-<p align="center">
-  <strong>Fast, lightweight packaging engine that turns standalone Windows executables (<code>.exe</code>) into native, self-contained macOS application bundles (<code>.app</code>).</strong>
-</p>
+  <br />
+  <img src="apps/ui/static/swifter-screenshoot.png" alt="Swifter Interface" width="840" />
+</div>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Platform-macOS%2012.0+-black?style=flat-square&logo=apple" alt="Platform" />
-  <img src="https://img.shields.io/badge/Version-v20261210-emerald?style=flat-square" alt="Version: v20261210" />
-  <img src="https://img.shields.io/badge/Framework-Tauri%20v2-24c8db?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
-  <img src="https://img.shields.io/badge/Frontend-Svelte%205-ff3e00?style=flat-square&logo=svelte&logoColor=white" alt="Svelte 5" />
-  <img src="https://img.shields.io/badge/Backend-Rust%202024-black?style=flat-square&logo=rust&logoColor=white" alt="Rust 2024" />
-  <img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat-square" alt="License: GPLv3" />
-</p>
+## Overview
 
-<p align="center">
-  <img src="apps/ui/static/swifter-screenshoot.png" width="840" alt="Swifter Screenshot" />
-</p>
+Swifter wraps Windows applications and portable game folders as native macOS `.app` bundles stored in `~/Applications/Swifter/`.
 
----
+Instead of duplicating a full Wine installation for every app, Swifter installs one shared runtime under `~/Library/Application Support/Swifter/runtimes/` and gives each packaged app its own lightweight Wine prefix in `~/Library/Application Support/Swifter/prefixes/`. Save files, registry settings, and `AppData` stay isolated per app while sharing the same Wine binaries and graphics layers.
 
-## User Guide
+Each `.app` bundle ships with a compiled native Mach-O launcher stub and an Objective-C Dock shim so macOS shows the packaged app's own name and icon in the Dock rather than a generic `wine` process.
 
-### What is Swifter?
+## Features
 
-**Swifter** is a modern macOS desktop utility that packages standalone Windows executables (`.exe`), game folders, and portable software into native, ready-to-click macOS application bundles (`.app`).
+- Inspects 32-bit and 64-bit PE metadata (`ProductName`, `FileDescription`), detects common engines (Unity, Unreal, Godot, GameMaker, Java/LibGDX), checks for unsupported anti-cheat/DRM drivers, and converts the embedded `.ico` resource into a macOS `.icns` icon.
+- Supports both unpacked app folders (linked in place or copied into the bundle) and Windows setup installers via a built-in setup wizard flow.
+- Downloads and manages shared runtime components on demand from Settings: `wine-devel` (`Gcenx/macOS_Wine_builds`), `DXVK`, `WineMetalGL`, and `vc_redist.x64.exe`, plus optional Apple `D3DMetal` (GPTK) detection and macOS font linking.
+- Configures per-app graphics backends (`DXVK`, `D3DMetal`, or `Vanilla` OpenGL/WineD3D), Retina scaling, Windows DPI (`96`, `120`, `144`, `192`), MSync, launch arguments, DXVK HUD presets, and custom environment variables.
+- Includes quick tools in the main window for running `winecfg`, `regedit`, `taskmgr`, opening a prefix shell in Terminal, reading app logs, and terminating stuck Wine processes.
+- Lists all packaged apps in Library so you can launch them, switch the target `.exe` or options later, open the bundle or prefix in Finder, or uninstall them cleanly.
 
-Instead of cloning multi-gigabyte virtual Windows drives for every app, Swifter provisions ultra-lightweight **micro-prefixes** and configures graphics translation layers automatically. Execution is delegated to standard Wine runtimes while keeping user settings, save games, and registry states completely isolated per application.
+## Graphics Backends
 
-### Key Features
-
-* **Direct Folder & Executable Ingestion**: Drag and drop any `.exe` or application folder. Swifter inspects binary headers (PE32/PE32+), detects game engine signatures (Unity, Unreal, Godot, GameMaker, LibGDX, Java), and preserves companion data trees and DLLs intact.
-* **Native Icon Extraction**: Directly parses Windows PE `RT_GROUP_ICON` resources in Rust and compiles multi-resolution Apple `.icns` containers (16x16 to 1024x1024) without third-party converters.
-* **Isolated Micro-Prefixes**: System directories (`system32`, `syswow64`, `fonts`) symlink to a shared base runtime, while `AppData`, user directories, and registry hives stay isolated per application.
-* **Selectable Graphics Translation**:
-  * **DXVK**: DirectX 9, 10, and 11 translation to Vulkan via MoltenVK.
-  * **Apple D3DMetal**: DirectX 11 and 12 translation to Apple Metal on Apple Silicon (via Apple Game Porting Toolkit).
-  * **WineMetalGL & WineD3D**: OpenGL 1.0–4.6 to Apple Metal translation layer for 2D/3D software and legacy utilities.
-* **Retina High-DPI Scaling & Display Controls**: Configure native 2x Retina buffer rendering and Windows UI/font scaling presets (100% / 96 DPI, 125% / 120 DPI, 150% / 144 DPI, 200% / 192 DPI) syncing directly with prefix registry (`LogPixels` & `RetinaMode`).
-* **Quick Troubleshooting Tools & Diagnostic Logs**: In-app one-click access to prefix utilities (`winecfg`, `regedit`, `taskmgr`, `cmd`, interactive prefix Terminal shell, force-quit process killer, and real-time `last_run.log` viewer).
-* **Launch Arguments, Custom Env & DXVK HUD Presets**: Custom command-line flags, environment variable overrides, and one-click quick presets for DXVK on-screen performance overlay (`DXVK_HUD=fps`, `fps,devinfo`, `full`).
-* **Common Windows Dependencies & Font Aliasing**: Auto-provisions Microsoft Visual C++ 2015–2022 x64 runtime and links macOS system fonts to standard Windows typefaces (Arial, Segoe UI, Tahoma, Consolas).
-* **Resilient Dynamic Runtime Downloader**: Zero hardcoded download sizes. Resolves asset sizes dynamically via GitHub Releases API and HTTP Range headers, complete with a multi-mirror failover pipeline and archive magic byte verification.
-* **Installer Wizard Support**: Run Windows setup wizards inside an isolated prefix, then package the installed executable directly.
-* **Application Library**: Launch packaged apps, inspect configurations, reveal bundles in Finder, or access isolated `AppData` directories with one click.
-
-### Comparison
-
-| Feature | Traditional Wine Managers | Swifter |
+| Option | Target API | Translation Stack |
 | :--- | :--- | :--- |
-| **Storage per App** | 1.5 GB – 2.5 GB (full virtual `C:` drive) | **Micro-prefix** using shared system symlinks |
-| **Directory Context** | Often requires full installer re-run | **Preserves full folder tree (`*_Data`, companion DLLs)** |
-| **Icon Handling** | Generic icons or manual user setup | **Automatic PE header extraction to `.icns`** |
-| **High-DPI / Retina** | Often blurry or microscopic in-game text | **Built-in Retina Mode & DPI presets (96–192 DPI)** |
-| **Troubleshooting** | Complex terminal commands or deep menus | **1-click tools: winecfg, regedit, logs, shell** |
-| **Dock Integration** | Ghost launcher icons or terminal windows | **Native Dock & App Switcher (`Cmd+Tab`) integration** |
-| **Workflow** | Multi-step bottle creation | **Drop file → Review options → Pack App** |
+| `DXVK` | DirectX 9, 10, 11 | DXVK to Vulkan via MoltenVK over Apple Metal |
+| `D3DMetal` | DirectX 11, 12 | Apple Game Porting Toolkit (`D3DMetal`), when installed |
+| `Vanilla` | OpenGL / DirectX | WineMetalGL and standard WineD3D |
 
-### How to Use
+## Usage
 
-1. **Install Runtime**: Open **Settings**. Ensure Wine is installed (use the 1-Click Install button, or route to existing Homebrew Wine, Whisky, or CrossOver).
-2. **Select Application**: In **Install**, drag & drop a Windows `.exe` or application folder, or click **Choose File or Folder**.
-3. **Configure Options**: Review app name, target executable, graphics engine, and optional **Advanced Options** (MSYNC/ESYNC, Standalone App, Retina mode, DPI scaling, launch arguments, and DXVK overlay). If dropping an installer wizard, click **Run Setup Wizard** first.
-4. **Pack**: Click **Pack App**. Your new `.app` bundle will appear in your **Library** and `/Applications` folder.
+1. Open **Settings** and install the Wine runtime and graphics engines (and Visual C++ Redistributable if your app requires it).
+2. Switch to **Install**, then drop a `.exe` file or Windows app folder onto the dropzone (or click to browse).
+3. Review the detected metadata, adjust the app name, target executable, graphics backend, scaling, or launch flags, and optionally run **Test Run** to inspect Wine stdout/stderr before packaging.
+4. Click **Pack App**. Swifter creates the `.app` bundle in `~/Applications/Swifter/` and registers it in **Library**.
+5. Launch the app from **Library**, Finder, or Spotlight.
 
-### macOS Gatekeeper Note
+For `.exe` setup installers, click **Run Setup Wizard** in the inspector first so Swifter can install the program into a prefix and detect the resulting application executable.
 
-Swifter is an open-source project distributed freely without a paid Apple Developer certificate. If macOS flags downloaded builds as damaged or unverified, run this command in **Terminal**:
+## Unsigned Bundle Notice
+
+Because Swifter packages apps locally without an Apple Developer certificate, packaged `.app` bundles and unsigned development builds of Swifter itself are ad-hoc signed. If macOS Gatekeeper blocks a build from launching, clear its quarantine attribute:
 
 ```bash
-xattr -cr /Applications/Swifter.app
+xattr -cr "/path/to/AppName.app"
 ```
 
-*(Or open **System Settings** → **Privacy & Security** → scroll to Security → click **Open Anyway**).*
+## Development
 
----
-
-## Developer Guide
-
-### Architecture
+### Repository Layout
 
 ```text
 swifter/
-├── crates/
-│   └── swifter-core/            # Pure headless Rust packaging engine
-│       └── src/
-│           ├── analyzer/        # PE parsing, folder heuristics & icon extraction
-│           │   ├── pe_parser.rs
-│           │   ├── folder_scan.rs
-│           │   └── icon_extract.rs
-│           └── engine/          # Prefix management, launcher shim & downloader
-│               ├── prefix_mgr.rs
-│               ├── launcher_shim.rs
-│               ├── bundle_builder.rs
-│               └── runtime_downloader.rs
 ├── apps/
-│   ├── desktop/                 # Tauri native desktop harness
+│   ├── desktop/                 # Tauri v2 backend, capabilities, app icons
 │   │   ├── src/
-│   │   │   ├── main.rs          # macOS desktop harness entrypoint
-│   │   │   ├── lib.rs           # Plugin registry & lifecycle
-│   │   │   └── commands.rs      # Native IPC command bridges
-│   │   ├── tauri.conf.json      # Tauri application configuration
-│   │   └── package.json
-│   └── ui/                      # SvelteKit 5 + Tailwind CSS v4 Frontend
+│   │   │   ├── commands.rs      # IPC command handlers
+│   │   │   ├── lib.rs           # Tauri app builder & plugins
+│   │   │   └── main.rs
+│   │   └── tauri.conf.json
+│   └── ui/                      # Svelte 5 + Tailwind CSS v4 frontend
 │       ├── src/
-│       │   ├── routes/          # Navigation & page routing
-│       │   ├── components/      # UI components (Dropzone, Inspector, Shelf, etc.)
-│       │   └── lib/             # Typed Tauri IPC bridges & version helper
-│       └── package.json
-├── scripts/
-│   └── sync-version.js          # Dynamic version synchronization script
-├── VERSION                      # Single-source-of-truth version string
-├── Cargo.toml                   # Root Cargo workspace (workspace.package)
-└── package.json                 # Root Bun workspace & task orchestration
+│       │   ├── components/      # Dropzone, GameInspector, Shelf, Settings, QuickTools, About
+│       │   ├── lib/             # Tauri IPC wrappers & env helpers
+│       │   └── routes/
+│       └── static/              # App icons and screenshots
+├── crates/
+│   └── swifter-core/            # Rust packaging engine & PE analyzer
+│       ├── build.rs             # Compiles macOS Mach-O launcher stub & Dock shim
+│       └── src/
+│           ├── analyzer/        # pe_parser.rs, folder_scan.rs, icon_extract.rs
+│           ├── engine/          # bundle_builder.rs, launcher_shim.rs, prefix_mgr.rs, runtime_downloader.rs
+│           ├── macos_dock_shim.m
+│           └── macos_launcher_stub.c
+└── scripts/
+    └── sync-version.js          # Keeps package.json, VERSION, Cargo.toml, and tauri.conf.json in sync
 ```
 
 ### Prerequisites
 
-* **macOS**: 12.0 (Monterey) or later (Apple Silicon or Intel).
-* **Rust**: 1.80+ (`cargo --version`)
-* **Bun**: 1.1+ (`bun --version`)
+- macOS (Apple Silicon or Intel) with Xcode Command Line Tools (`clang` and macOS SDK)
+- [Rust](https://rustup.rs/) toolchain (2024 edition)
+- [Bun](https://bun.sh/) (`>= 1.0`)
 
-### Development
+### Commands
 
 ```bash
-# Clone repository
-git clone https://github.com/msandypr/swifter.git
-cd swifter
-
-# Install dependencies
+# Install JavaScript dependencies
 bun install
 
-# Run development server with hot-reload
+# Start the Tauri desktop app in dev mode
 bun run dev
-```
 
-### Dynamic Versioning
-
-Swifter features single-file dynamic versioning. Changing the version propagates across all Cargo manifests, Tauri configurations, Svelte UI views, and binaries automatically:
-
-```bash
-# Bump version to a new release (e.g. 1.0.0 or 1.1.0)
-bun run bump 1.0.0
-
-# Or manually update "version" in root package.json, then run:
-bun run version:sync
-```
-
-### Verification & Testing
-
-```bash
-# Rust workspace unit and integration tests
-bun run test
-# or: cargo test --workspace
-
-# UI helper unit tests
-bun test apps/ui/src/lib/env-utils.test.ts
-
-# Svelte 5 / TypeScript type-check
+# Type-check and validate the Svelte frontend
 bun run check
 
-# Desktop release build (compiles macOS .app and .dmg)
+# Run Rust workspace tests
+bun run test
+
+# Build the production macOS .app / .dmg bundle
 bun run build
 ```
 
-### Building Release Bundles
+### Version Sync
+
+`package.json` holds the canonical release string (currently `20261210`). Running any build, dev, check, or test script automatically invokes `scripts/sync-version.js` to write `VERSION`, update `Cargo.toml` and `apps/desktop/tauri.conf.json` (padding to 3-part SemVer `20261210.0.0` where required by Cargo/Tauri), and sync workspace `package.json` manifests.
+
+To bump the version manually:
 
 ```bash
-bun run build
+bun run bump 20261210
 ```
 
-Compiled release artifacts will be output to:
-* `target/release/bundle/macos/Swifter.app`
-* `target/release/bundle/dmg/Swifter_20261210_aarch64.dmg`
+## Credits & Upstream Projects
 
----
+Swifter relies on upstream open-source translation layers and tools:
 
-## Open-Source Credits & Upstream Projects
+- [WineHQ](https://www.winehq.org/) & [Gcenx macOS Wine Builds](https://github.com/Gcenx/macOS_Wine_builds)
+- [DXVK](https://github.com/doitsujin/dxvk) & [DXVK-macOS](https://github.com/Gcenx/DXVK-macOS)
+- [MoltenVK](https://github.com/KhronosGroup/MoltenVK)
+- [WineMetalGL](https://github.com/MetalSharp/WineMetalGL)
+- [Tauri](https://github.com/tauri-apps/tauri), [Rust](https://www.rust-lang.org/), [Svelte](https://svelte.dev/), and [Tailwind CSS](https://tailwindcss.com/)
 
-Swifter is built upon and orchestrates several upstream open-source projects:
+Please avoid filing Swifter-specific packaging or launcher bugs on upstream trackers such as WineHQ or DXVK unless you can reproduce the issue directly against standalone Wine or DXVK.
 
-* **[WineHQ](https://www.winehq.org) & [Gcenx](https://github.com/Gcenx/macOS_Wine_builds)**: Windows API translation layer and official standalone macOS binary packages maintained by Dean M. (Gcenx).
-* **[DXVK](https://github.com/doitsujin/dxvk)**: Vulkan-based translation layer for Direct3D 9, 10, and 11 by Philip Rebohle.
-* **[MoltenVK](https://github.com/KhronosGroup/MoltenVK)**: Khronos Group implementation of the Vulkan graphics API mapped over Apple Metal.
-* **[WineMetalGL](https://github.com/MetalSharp/WineMetalGL)**: OpenGL 1.0–4.6 to Apple Metal translation layer by MetalSharp for Apple Silicon.
-* **[Tauri](https://github.com/tauri-apps/tauri)**: Memory-safe native application framework and OS webview bridge.
-* **[Rust](https://www.rust-lang.org)**: Systems programming language providing high performance and memory safety.
-* **[Svelte 5](https://github.com/sveltejs/svelte)**: Reactive UI framework by Rich Harris and contributors.
-* **[Tailwind CSS](https://tailwindcss.com)**: Utility-first CSS framework by Tailwind Labs.
+## Author & License
 
-### Community & Upstream Etiquette
-
-Swifter is a packaging wrapper and prefix orchestrator. Please respect upstream maintainers:
-* **Report to Swifter Issues**: Packaging errors, `.app` bundle structure issues, micro-prefix symlink bugs, UI defects, or launcher script issues.
-* **Do NOT report wrapper issues to WineHQ, DXVK, or WineMetalGL bug trackers**: Inherent translation compatibility or rendering issues belong to general Wine/DXVK/WineMetalGL discussions. Never submit tickets about Swifter wrappers to upstream maintainers.
-
-### Author
-
-* **Created by:** [msandypr](https://github.com/msandypr)
-* **GitHub Repository:** [https://github.com/msandypr/swifter](https://github.com/msandypr/swifter)
-
-### License
-
-This project is licensed under the **[GNU General Public License v3.0 (GPLv3)](LICENSE)**.
+Created by [@msandypr](https://github.com/msandypr). Licensed under [GPL-3.0-only](LICENSE).
